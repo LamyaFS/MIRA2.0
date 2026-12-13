@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   EVERYONE_CONNECTED_TEXT,
+  lobbyCounts,
   lobbyHeadline,
   lobbyView,
   memberStatusText,
@@ -156,8 +157,7 @@ export function GroupLobby({ api, onStarted, onCancel }: Props) {
             <Icon name="user" className="howto-heading-icon" />
           </h2>
           <p className="lobby-counts" aria-live="polite">
-            {view.linked} of {view.expected} connected{view.remaining > 0 ? ` · ${view.remaining} remaining` : ''}
-            {view.absent > 0 ? ` · ${view.absent} not attending` : ''}
+            {lobbyCounts(view)}
           </p>
           <ul className="lobby-slots">
             {(state?.slots ?? []).map((member) => (

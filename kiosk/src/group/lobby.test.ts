@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   EVERYONE_CONNECTED_TEXT,
+  lobbyCounts,
   lobbyHeadline,
   lobbyView,
   memberStatusText,
@@ -93,4 +94,11 @@ test('resume after a reload: first exercise not finished for every member', () =
   assert.equal(resumeIndex(start(['completed', 'pending'], ['skipped', 'pending'])), 1);
   assert.equal(resumeIndex(start(['completed', 'completed'], ['skipped', 'completed'])), 2);
   assert.equal(resumeIndex([]), 0);
+});
+
+test('count line: no "0 of 0" before the first join', () => {
+  assert.equal(lobbyCounts(lobbyView(null)), 'Scan the QR code with the MIRA app to join.');
+  assert.equal(lobbyCounts(lobbyView(parseLobbyState(STATE))), '1 of 2 connected · 1 remaining');
+  const absent = parseLobbyState({ ...STATE, slots: [slot('A', 1, 'linked'), slot('B', 2, 'absent')] });
+  assert.equal(lobbyCounts(lobbyView(absent)), '1 of 1 connected · 1 not attending');
 });

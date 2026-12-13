@@ -158,6 +158,17 @@ export function memberStatusText(status: MemberStatus): string {
   return status === 'linked' ? 'Connected' : status === 'absent' ? 'Not attending today' : 'Waiting';
 }
 
+// The count line under the headline. Before the first patient joins (no group
+// chosen yet) there is nothing to count: ask them to scan instead of "0 of 0".
+export function lobbyCounts(view: LobbyView): string {
+  if (view.expected === 0) return 'Scan the QR code with the MIRA app to join.';
+  return (
+    `${view.linked} of ${view.expected} connected` +
+    (view.remaining > 0 ? ` · ${view.remaining} remaining` : '') +
+    (view.absent > 0 ? ` · ${view.absent} not attending` : '')
+  );
+}
+
 export function lobbyHeadline(view: LobbyView): string {
   if (view.expected === 0) return 'Waiting for the group…';
   if (view.full) return 'Everyone is connected';
