@@ -5,6 +5,10 @@
 // Input (JSON), nothing else accepted:
 //   { action, session_id, sequence_number?, sets_completed?, repetitions_completed? }
 //   action: start_exercise | complete_exercise | skip_exercise | complete_session | end_session
+//   MIRA2: { action: "start_set_attempt", session_id, sequence_number, set_number, camera_source, assessment_mode }
+//          { action: "finalize_set_attempt", attempt_id, outcome, actual_reps?, predicted_exercise?, confidence?,
+//            expected_probability?, margin?, score_unavailable_reason? }   (idempotent)
+//          record_bout_score also takes set_attempt_id (bout provisional until finalize)
 //   or { action: "start_linked_session" } alone: start (or return) today's session
 //   on this robot for its linked patient (public.start_linked_session). Robot
 //   (kiosk) accounts only; patients use start-session { mode: "linked" }.
@@ -31,10 +35,16 @@ import { parseRpcResult } from "../_shared/rpc.ts";
 import { createAdminClient, getBearerToken, getCallerUser } from "../_shared/supabase.ts";
 import {
   BOUT_SCORE_KEYS,
+  FINALIZE_ATTEMPT_KEYS,
+  FINALIZE_SET_ATTEMPT,
   RECORD_BOUT_SCORE,
+  START_ATTEMPT_KEYS,
   START_LINKED_SESSION,
+  START_SET_ATTEMPT,
   validateBoutScoreRequest,
+  validateFinalizeAttempt,
   validateKioskRequest,
+  validateStartAttempt,
 } from "./validate.ts";
 
 const ALLOWED_KEYS = [
@@ -45,6 +55,8 @@ const ALLOWED_KEYS = [
     "sets_completed",
     "repetitions_completed",
     ...BOUT_SCORE_KEYS,
+    ...START_ATTEMPT_KEYS,
+    ...FINALIZE_ATTEMPT_KEYS,
   ]),
 ];
 
@@ -71,6 +83,15 @@ const CODE_RESPONSES: Record<string, { status: number; message: string }> = {
   no_assignments: { status: 409, message: "No exercises are currently assigned." },
   // record_bout_score
   invalid_score: { status: 400, message: "The bout score is not valid." },
+  attempt_required: { status: 409, message: "This set is being verified: send the bout with its set attempt." },
+  // MIRA2 set attempts
+  attempt_not_found: { status: 404, message: "This set attempt is not available on this MIRA device." },
+  exercise_not_active: { status: 409, message: "Start the exercise first." },
+  attempt_in_progress: { status: 409, message: "Another set attempt is still running." },
+  set_already_completed: { status: 409, message: "This set is already completed." },
+  set_already_scored: { status: 409, message: "This set was already scored without verification." },
+  too_many_attempts: { status: 409, message: "Too many attempts for this set." },
+  invalid_outcome: { status: 400, message: "This outcome is not possible for this assessment." },
 };
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -116,6 +137,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         p_model_sha256: r.modelSha256,
         p_reason: r.reason,
         p_detected_exercise: r.detectedExercise,
+        p_set_attempt_id: r.setAttemptId ?? null,
       });
       if (error) {
         logEvent("error", correlationId, "kiosk_bout_score", { code: error.code ?? null });
@@ -131,7 +153,47 @@ Deno.serve(async (req: Request): Promise<Response> => {
       logEvent("info", correlationId, "kiosk_bout_score", {
         scored: r.scored, model: r.modelKind, low_confidence: r.lowConfidence, already: result.already === true,
       });
-      return jsonResponse(200, { ok: true, already: result.already === true, correlation_id: correlationId });
+      return jsonResponse(200, {
+        ok: true, already: result.already === true,
+        ...(typeof result.status === "string" ? { status: result.status } : {}),
+        correlation_id: correlationId,
+      });
+    }
+
+    // MIRA2: start / finalize a set attempt (exercise verification).
+    if (body.action === START_SET_ATTEMPT || body.action === FINALIZE_SET_ATTEMPT) {
+      const v = body.action === START_SET_ATTEMPT ? validateStartAttempt(body) : validateFinalizeAttempt(body);
+      if (!v.ok) {
+        const mapped = CODE_RESPONSES.invalid_request;
+        return jsonResponse(mapped.status, { ok: false, error: mapped.message, code: v.code, correlation_id: correlationId });
+      }
+      const r = v.request;
+      const { data, error } = r.action === START_SET_ATTEMPT
+        ? await admin.rpc("start_set_attempt", {
+          p_caller_profile_id: caller.id, p_session_id: r.sessionId, p_sequence_number: r.sequenceNumber,
+          p_set_number: r.setNumber, p_camera_source: r.cameraSource, p_assessment_mode: r.assessmentMode,
+        })
+        : await admin.rpc("finalize_set_attempt", {
+          p_caller_profile_id: caller.id, p_attempt_id: r.attemptId, p_outcome: r.outcome, p_actual_reps: r.actualReps,
+          p_predicted_exercise: r.predictedExercise, p_confidence: r.confidence,
+          p_expected_probability: r.expectedProbability, p_margin: r.margin,
+          p_score_unavailable_reason: r.scoreUnavailableReason,
+        });
+      if (error) {
+        logEvent("error", correlationId, "kiosk_set_attempt", { action: r.action, code: error.code ?? null });
+        return errorResponse(500, GENERIC_ERROR, correlationId);
+      }
+      const result = parseRpcResult(data);
+      if (!result) return errorResponse(500, GENERIC_ERROR, correlationId);
+      const raw = data as Record<string, unknown>;
+      if (!result.ok) {
+        const mapped = CODE_RESPONSES[result.code] ?? { status: 409, message: GENERIC_ERROR };
+        return jsonResponse(mapped.status, { ...raw, error: mapped.message, code: result.code, correlation_id: correlationId });
+      }
+      logEvent("info", correlationId, "kiosk_set_attempt", {
+        action: r.action, already: raw.already === true, outcome: typeof raw.outcome === "string" ? raw.outcome : null,
+      });
+      return jsonResponse(200, { ...raw, correlation_id: correlationId });
     }
 
     const validation = validateKioskRequest(body);

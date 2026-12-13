@@ -58,3 +58,8 @@ export function hashPairingCode(code: string): Promise<string> {
 export function hashRobotLinkToken(token: string): Promise<string> {
   return hmacHex(`kiosk-qr:${token}`);
 }
+
+// Robot lobby QR tokens (MIRA2) share the key with their own prefix.
+export function hashLobbyToken(token: string): Promise<string> {
+  return hmacHex(`lobby:${token}`);
+}

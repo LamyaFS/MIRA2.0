@@ -24,7 +24,7 @@ const API = status.API_URL;
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(API)) throw new Error(`Refusing to run against ${API}: local stack only`);
 const ANON = status.ANON_KEY ?? status.PUBLISHABLE_KEY;
 const SERVICE = status.SERVICE_ROLE_KEY ?? status.SECRET_KEY;
-const DB_CONTAINER = "supabase_db_MIRA";
+const DB_CONTAINER = "supabase_db_MIRA2";
 const run = Date.now().toString(36).toUpperCase();
 const PASSWORD = `It-${run}-${Math.random().toString(36).slice(2)}!`;
 const SHA = "ab".repeat(32);

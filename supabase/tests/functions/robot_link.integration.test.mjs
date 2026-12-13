@@ -24,7 +24,7 @@ const API = status.API_URL;
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(API)) throw new Error(`Refusing to run against ${API}: local stack only`);
 const ANON = status.ANON_KEY ?? status.PUBLISHABLE_KEY;
 const SERVICE = status.SERVICE_ROLE_KEY ?? status.SECRET_KEY;
-const DB_CONTAINER = "supabase_db_MIRA";
+const DB_CONTAINER = "supabase_db_MIRA2";
 
 const run = Date.now().toString(36).toUpperCase();
 const PASSWORD = `It-${run}-${Math.random().toString(36).slice(2)}!`;
@@ -264,7 +264,7 @@ test("start-session: the default pending flow is unchanged; other bodies are ref
 });
 
 test("function logs never contain a QR token", async () => {
-  const logs = execFileSync("docker", ["logs", "supabase_edge_runtime_MIRA"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const logs = execFileSync("docker", ["logs", "supabase_edge_runtime_MIRA2"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   for (const qr of [qrA, qrB]) assert.ok(!logs.includes(qr.slice("MIRA-PAIR:1:".length)), "token not in logs");
   assert.ok(!logs.includes("MIRA-PAIR:1:"), "no QR payload in logs");
 });

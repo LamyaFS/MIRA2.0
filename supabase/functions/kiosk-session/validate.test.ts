@@ -195,3 +195,60 @@ test("record_bout_score: every kiosk body in the shared fixture is accepted (kio
     assert.ok(result.ok, item.name);
   }
 });
+
+// ------------------------------------------------------------- MIRA2 set attempts
+import { validateFinalizeAttempt, validateStartAttempt } from "./validate.ts";
+
+const ATTEMPT = "99999999-2222-4333-8444-555555555555";
+const startCode = (b: Record<string, unknown>) => { const r = validateStartAttempt(b); return r.ok ? "ok" : r.code; };
+const finCode = (b: Record<string, unknown>) => { const r = validateFinalizeAttempt(b); return r.ok ? "ok" : r.code; };
+const start = (over: Record<string, unknown> = {}) => ({ action: "start_set_attempt", session_id: SESSION, sequence_number: 1,
+  set_number: 1, camera_source: "kinect_v2", assessment_mode: "full", ...over });
+const fin = (over: Record<string, unknown> = {}) => ({ action: "finalize_set_attempt", attempt_id: ATTEMPT, outcome: "verified",
+  actual_reps: 10, ...over });
+
+test("start_set_attempt", () => {
+  assert.deepEqual(validateStartAttempt(start()), { ok: true, request: { action: "start_set_attempt", sessionId: SESSION,
+    sequenceNumber: 1, setNumber: 1, cameraSource: "kinect_v2", assessmentMode: "full" } });
+  assert.equal(startCode(start({ camera_source: "webcam", assessment_mode: "limited" })), "ok");
+  assert.equal(startCode(start({ camera_source: "webcam" })), "invalid_request", "webcam is never full");
+  assert.equal(startCode(start({ camera_source: "phone" })), "invalid_request");
+  assert.equal(startCode(start({ camera_source: null, assessment_mode: "manual" })), "ok", "no camera: manual only");
+  assert.equal(startCode(start({ camera_source: null })), "invalid_request", "no camera is never full");
+  assert.equal(startCode(start({ set_number: 0 })), "invalid_request");
+  assert.equal(startCode(start({ session_id: "x" })), "invalid_request");
+  assert.equal(startCode(start({ device_id: SESSION })), "invalid_request");
+});
+
+test("finalize_set_attempt", () => {
+  assert.equal(finCode(fin()), "ok");
+  assert.equal(finCode(fin({ predicted_exercise: "E1", confidence: 0.97, expected_probability: 0.93, margin: -0.2 })), "ok");
+  assert.equal(finCode(fin({ outcome: "abandoned", actual_reps: undefined })), "ok");
+  assert.equal(finCode(fin({ outcome: "in_progress" })), "invalid_request");
+  assert.equal(finCode(fin({ actual_reps: undefined })), "invalid_request");
+  assert.equal(finCode(fin({ actual_reps: -1 })), "invalid_request");
+  assert.equal(finCode(fin({ confidence: 1.2 })), "invalid_request");
+  assert.equal(finCode(fin({ predicted_exercise: "E9" })), "invalid_request");
+  assert.equal(finCode(fin({ score_unavailable_reason: "No Depth" })), "invalid_request");
+  assert.equal(finCode(fin({ bouts: [] })), "invalid_request");
+});
+
+test("verified with no scores: every documented score_unavailable_reason is accepted", () => {
+  for (const reason of ["scoring_unavailable", "no_depth", "no_camera", "verification_timeout",
+    "verification_unavailable", "insufficient_tracking", "not_visible"]) {
+    const r = validateFinalizeAttempt(fin({ score_unavailable_reason: reason }));
+    assert.ok(r.ok, reason);
+    if (r.ok) assert.equal(r.request.scoreUnavailableReason, reason);
+  }
+});
+
+test("record_bout_score takes an optional set_attempt_id (absent = MIRA request unchanged)", () => {
+  const base = { action: RECORD_BOUT_SCORE, session_id: SESSION, sequence_number: 1, set_number: 1, bout_number: 1,
+    scored: false, reason: "unavailable" };
+  const plain = validateBoutScoreRequest(base);
+  assert.ok(plain.ok && !("setAttemptId" in plain.request));
+  const withAttempt = validateBoutScoreRequest({ ...base, set_attempt_id: ATTEMPT });
+  assert.ok(withAttempt.ok && withAttempt.request.setAttemptId === ATTEMPT);
+  const bad = validateBoutScoreRequest({ ...base, set_attempt_id: "nope" });
+  assert.equal(bad.ok ? "ok" : bad.code, "invalid_request");
+});
