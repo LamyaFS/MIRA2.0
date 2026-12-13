@@ -19,6 +19,8 @@ export interface BoutScore {
   lowConfidence: boolean;
   reason: string | null;
   detectedExercise: string | null; // E1-E5, only for "different exercise"
+  // MIRA 2.0: the set attempt this bout belongs to (absent on MIRA rows).
+  setAttemptId?: string;
 }
 
 export const AI_ESTIMATE = 'AI estimate';
@@ -141,8 +143,23 @@ export function parseBoutScore(row: Record<string, unknown>): BoutScore | null {
     lowConfidence: row.scored === true && row.low_confidence === true,
     reason: typeof row.not_scored_reason === 'string' ? row.not_scored_reason : null,
     detectedExercise: typeof row.detected_exercise === 'string' ? row.detected_exercise : null,
+    ...(typeof row.set_attempt_id === 'string' ? { setAttemptId: row.set_attempt_id } : {}),
   };
 }
+
+// MIRA 2.0 (CONTRACT section 3): bouts are provisional until the robot
+// finalizes their set attempt, which accepts or rejects them once. Both apps
+// show and average ACCEPTED bouts only. MIRA rows (no set_attempt_id, and rows
+// read before the migration, which have no status column) count as accepted.
+export function isAcceptedBoutRow(row: Record<string, unknown>): boolean {
+  if (row.status === 'accepted') return true;
+  const noStatus = row.status === undefined || row.status === null;
+  const noAttempt = row.set_attempt_id === undefined || row.set_attempt_id === null;
+  return noStatus && noAttempt;
+}
+
+// Extra bout_scores columns from the MIRA 2.0 migration, read when present.
+export const BOUT_ATTEMPT_COLUMNS = 'status, set_attempt_id';
 
 // Shown on the therapist session screen when the bout_scores request fails
 // (for example the table is not deployed yet); the session itself still loads.
@@ -172,6 +189,7 @@ export function groupBoutScores(result: { data: unknown; error: unknown }): Reco
   const byExercise: Record<string, BoutScore[]> = {};
   for (const row of result.data) {
     if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
+    if (!isAcceptedBoutRow(row as Record<string, unknown>)) continue; // provisional / rejected
     const score = parseBoutScore(row as Record<string, unknown>);
     if (score) (byExercise[score.sessionExerciseId] ??= []).push(score);
   }
@@ -265,4 +283,228 @@ export function exerciseReport(scores: BoutScore[]): ExerciseReport | null {
     average: average ? reportAverageLine('Exercise average', average) : null,
     hasRoughEstimate: scores.some((s) => s.scored && s.lowConfidence),
   };
+}
+
+// ---------------------------------------------------------------------------
+// MIRA 2.0 set attempts (CONTRACT section 3, public.set_attempts): each set can
+// be attempted more than once. The robot checks that the right exercise was
+// done (Kinect only) and records an outcome; the bouts of that attempt are then
+// accepted or rejected. Pure functions, tested in setAttempts.test.ts.
+// Unavailable scores are always "No score (reason)", never 0.
+// ---------------------------------------------------------------------------
+
+export const ATTEMPT_OUTCOMES = [
+  'in_progress', 'verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking', 'unverified_manual', 'abandoned',
+] as const;
+export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
+export type CameraSource = 'kinect_v2' | 'webcam';
+export type AssessmentMode = 'full' | 'limited' | 'manual';
+
+export interface SetAttempt {
+  id: string;
+  sessionExerciseId: string;
+  setNumber: number;
+  attemptNumber: number;
+  outcome: AttemptOutcome;
+  predictedExercise: string | null; // E1-E5
+  cameraSource: CameraSource | null;
+  assessmentMode: AssessmentMode | null;
+  actualReps: number | null;
+  scoreUnavailableReason: string | null;
+}
+
+// Columns the apps read from set_attempts (no confidence numbers for patients).
+export const SET_ATTEMPT_COLUMNS =
+  'id, session_exercise_id, set_number, attempt_number, outcome, predicted_exercise, camera_source, assessment_mode, '
+  + 'actual_reps, score_unavailable_reason';
+
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
+  typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+
+// One set_attempts row, or null when it doesn't have the required fields.
+export function parseSetAttempt(row: unknown): SetAttempt | null {
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) return null;
+  const r = row as Record<string, unknown>;
+  const outcome = oneOf(r.outcome, ATTEMPT_OUTCOMES);
+  if (typeof r.id !== 'string' || typeof r.session_exercise_id !== 'string' || !Number.isInteger(r.set_number)
+    || !Number.isInteger(r.attempt_number) || !outcome) {
+    return null;
+  }
+  return {
+    id: r.id,
+    sessionExerciseId: r.session_exercise_id,
+    setNumber: r.set_number as number,
+    attemptNumber: r.attempt_number as number,
+    outcome,
+    predictedExercise: typeof r.predicted_exercise === 'string' ? r.predicted_exercise : null,
+    cameraSource: oneOf(r.camera_source, ['kinect_v2', 'webcam'] as const),
+    assessmentMode: oneOf(r.assessment_mode, ['full', 'limited', 'manual'] as const),
+    actualReps: typeof r.actual_reps === 'number' && Number.isFinite(r.actual_reps) ? r.actual_reps : null,
+    scoreUnavailableReason: typeof r.score_unavailable_reason === 'string' ? r.score_unavailable_reason : null,
+  };
+}
+
+// Groups a set_attempts response by session exercise id, ordered by set then
+// attempt. A failed request returns null (attempts are optional on screens).
+export function groupSetAttempts(result: { data: unknown; error: unknown }): Record<string, SetAttempt[]> | null {
+  if (result.error || !Array.isArray(result.data)) return null;
+  const byExercise: Record<string, SetAttempt[]> = {};
+  for (const row of result.data) {
+    const attempt = parseSetAttempt(row);
+    if (attempt) (byExercise[attempt.sessionExerciseId] ??= []).push(attempt);
+  }
+  for (const list of Object.values(byExercise)) {
+    list.sort((a, b) => a.setNumber - b.setNumber || a.attemptNumber - b.attemptNumber);
+  }
+  return byExercise;
+}
+
+function outcomeText(a: SetAttempt): string {
+  switch (a.outcome) {
+    case 'verified':
+      return 'Verified';
+    case 'wrong_exercise': {
+      const name = a.predictedExercise ? EXERCISE_NAMES[a.predictedExercise] : undefined;
+      return name ? `Wrong exercise (looked like ${name})` : 'Wrong exercise';
+    }
+    case 'uncertain':
+      return 'Unverified (MIRA could not tell which exercise it was)';
+    case 'insufficient_tracking':
+      return 'Unverified (not enough of the body was in view)';
+    case 'unverified_manual':
+      return 'Unverified (camera could not check)';
+    case 'abandoned':
+      return 'Stopped before the end';
+    case 'in_progress':
+      return 'In progress';
+  }
+}
+
+// "Set 1: Verified", "Set 1: Wrong exercise (looked like Arm Lift)",
+// "Set 1, retry: Verified", "Set 1, retry 2: …", "Set 2: Unverified (camera could not check)".
+export function attemptLine(a: SetAttempt): string {
+  const retry = a.attemptNumber <= 1 ? '' : a.attemptNumber === 2 ? ', retry' : `, retry ${a.attemptNumber - 1}`;
+  return `Set ${a.setNumber}${retry}: ${outcomeText(a)}`;
+}
+
+export const ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
+  full: 'Full assessment (Kinect)',
+  limited: 'Limited session (laptop camera)',
+  manual: 'Manual check',
+};
+
+export const LIMITED_NOTE =
+  'Limited session: the laptop camera has no depth, so MIRA counted repetitions but could not check the exercise or score it.';
+
+// The assessment of one exercise (or a whole session): full only when every
+// attempt was a full Kinect assessment; limited when any attempt was limited.
+export function assessmentOf(attempts: SetAttempt[]): AssessmentMode | null {
+  const modes = attempts.map((a) => a.assessmentMode ?? (a.cameraSource === 'webcam' ? 'limited' : null));
+  if (modes.includes('limited')) return 'limited';
+  if (modes.includes('manual')) return 'manual';
+  return modes.length > 0 && modes.every((m) => m === 'full') ? 'full' : null;
+}
+
+// score_unavailable_reason codes (kiosk/src/verification/verify.ts) and bout
+// not_scored_reason 'unavailable' (MIRA15 scorer not installed), in plain words.
+export const UNAVAILABLE_REASONS: Record<string, string> = {
+  unavailable: 'scoring not available',
+  scoring_unavailable: 'scoring not available',
+  model_unavailable: 'scoring not available',
+  scoring_disabled: 'scoring not available',
+  no_depth: 'laptop camera: no depth, so no scoring',
+  limited_mode: 'laptop camera: no depth, so no scoring',
+  webcam: 'laptop camera: no depth, so no scoring',
+  no_camera: 'camera not available',
+  verification_timeout: 'the exercise check took too long',
+  verification_unavailable: 'the exercise check was not available',
+  wrong_exercise: 'wrong exercise',
+  not_verified: 'exercise not confirmed',
+  insufficient_tracking: 'not enough of the body was in view',
+  too_few_reps: 'fewer than 5 repetitions',
+};
+
+const OUTCOME_REASONS: Partial<Record<AttemptOutcome, string>> = {
+  wrong_exercise: 'wrong exercise',
+  uncertain: 'exercise not confirmed',
+  insufficient_tracking: 'not enough of the body was in view',
+  unverified_manual: 'camera could not check',
+  abandoned: 'set stopped early',
+  in_progress: 'set still in progress',
+};
+
+const humanize = (code: string) => code.replace(/_/g, ' ').trim();
+
+// Why an attempt has no score, in plain words.
+export function noScoreReason(a: SetAttempt, bouts: BoutScore[]): string {
+  if (a.scoreUnavailableReason) return UNAVAILABLE_REASONS[a.scoreUnavailableReason] ?? humanize(a.scoreUnavailableReason);
+  if (a.assessmentMode === 'limited' || a.cameraSource === 'webcam') return UNAVAILABLE_REASONS.no_depth as string;
+  const byOutcome = OUTCOME_REASONS[a.outcome];
+  if (byOutcome) return byOutcome;
+  const notScored = bouts.find((b) => !b.scored && b.reason);
+  if (notScored?.reason) {
+    return UNAVAILABLE_REASONS[notScored.reason] ?? NOT_SCORED_LABELS[notScored.reason] ?? humanize(notScored.reason);
+  }
+  if (bouts.length === 0 && a.actualReps !== null && a.actualReps < 5) return 'fewer than 5 repetitions';
+  // A finished set with no scored bout and no stated reason: the scorer was not available.
+  return 'scoring not available';
+}
+
+// An attempt without an accepted score: never 0, never averaged.
+export const noMovementScore = (reason: string) => `No movement score (${reason})`;
+
+// Shown where an average would be when no accepted bout has a score.
+export const NO_AVERAGE = '—';
+
+export interface AttemptResult {
+  attempt: SetAttempt;
+  line: string; // "Set 1, retry: Verified"
+  bouts: BoutScore[]; // this attempt's ACCEPTED bouts (already filtered by groupBoutScores)
+  average: Average | null; // null => "No score (reason)"
+  noScore: string | null; // "No movement score (scoring not available)"
+}
+
+// Each attempt with its accepted bouts and either an average or why there is no score.
+export function attemptResults(attempts: SetAttempt[], bouts: BoutScore[]): AttemptResult[] {
+  return attempts.map((attempt) => {
+    const own = bouts.filter((b) => b.setAttemptId === attempt.id);
+    const average = averageOf(own);
+    return {
+      attempt,
+      line: attemptLine(attempt),
+      bouts: own,
+      average,
+      noScore: average ? null : noMovementScore(noScoreReason(attempt, own)),
+    };
+  });
+}
+
+// Bouts not tied to an attempt (MIRA rows), shown the MIRA way.
+export function legacyBouts(bouts: BoutScore[]): BoutScore[] {
+  return bouts.filter((b) => b.setAttemptId === undefined);
+}
+
+// The patient's own report of attempts: plain words, whole points out of 50.
+export const PATIENT_ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
+  full: 'Full check (depth camera)',
+  limited: 'Limited session (laptop camera)',
+  manual: 'Checked by staff',
+};
+
+export const PATIENT_LIMITED_NOTE =
+  'This was a limited session with a laptop camera: MIRA counted your repetitions but could not check the exercise or give a movement score.';
+
+// "Score: 37 out of 50" or "No movement score (scoring not available)".
+export function patientAttemptScore(result: AttemptResult): string {
+  return result.average ? reportAverageLine('Score', result.average) : (result.noScore as string);
+}
+
+// Exercise average over the accepted bouts of all attempts, or "—" when none
+// has a score (therapist and patient wording).
+export function attemptsAverageLine(results: AttemptResult[], audience: 'therapist' | 'patient'): string {
+  const average = averageOf(results.flatMap((r) => r.bouts));
+  if (audience === 'therapist') {
+    return average ? formatAverage('Exercise average, accepted bouts', average) : `Exercise average: ${NO_AVERAGE}`;
+  }
+  return average ? reportAverageLine('Average', average) : `Average: ${NO_AVERAGE}`;
 }

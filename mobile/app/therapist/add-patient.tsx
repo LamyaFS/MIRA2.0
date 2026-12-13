@@ -121,6 +121,7 @@ export default function AddPatientScreen() {
           </Text>
         </Card>
 
+        <InfoNote message="Facial recognition is optional. To record the patient's consent, open them from your Patients list. Their face is captured at MIRA, not on this phone; the QR code stays their sign-in at MIRA." />
         <PrimaryButton label="Done" onPress={handleDone} />
       </ScreenContainer>
     );

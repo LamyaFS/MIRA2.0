@@ -26,6 +26,9 @@ export default function PatientLayout() {
       <Stack.Screen name="start-session" options={{ title: 'Your Session' }} />
       <Stack.Screen name="connect" options={{ title: 'Connect to MIRA' }} />
       <Stack.Screen name="link-robot" options={{ title: 'Connect MIRA' }} />
+      <Stack.Screen name="group-sessions" options={{ title: 'Group Sessions' }} />
+      <Stack.Screen name="call-mira" options={{ title: 'Call MIRA' }} />
+      <Stack.Screen name="face-id" options={{ title: 'Facial Recognition' }} />
       <Stack.Screen name="edit-profile" options={{ title: 'My Information' }} />
       <Stack.Screen name="change-password" options={{ title: 'Change Password' }} />
       <Stack.Screen name="help" options={{ title: 'Help & Support' }} />

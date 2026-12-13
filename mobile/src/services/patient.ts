@@ -9,7 +9,7 @@ import { asArray, asRecord, optString, reqOneOf, reqString } from '@/lib/parse';
 import { supabase } from '@/lib/supabase';
 import type { ActiveTherapist, Assignment, PatientProfile, RehabSession } from '@/types/patient';
 
-import { fetchBoutScores } from './boutScores';
+import { fetchBoutScores, fetchSetAttempts } from './boutScores';
 import {
   ASSIGNMENT_COLUMNS,
   CONDITIONS,
@@ -103,7 +103,12 @@ export function fetchSession(sessionId: string): Promise<RehabSession | null> {
     if (session.exercises.length === 0) return session;
     // The patient's own AI movement scores (RLS: own sessions only). Optional:
     // a failure marks them unavailable instead of failing the screen.
-    const boutScores = await fetchBoutScores(session.exercises.map((exercise) => exercise.id), PATIENT_BOUT_SCORE_COLUMNS);
-    return boutScores ? { ...session, boutScores } : { ...session, boutScoresUnavailable: true };
+    // MIRA 2.0: only accepted bouts come back; the own set attempts are optional too.
+    const [boutScores, attempts] = await Promise.all([
+      fetchBoutScores(session.exercises.map((exercise) => exercise.id), PATIENT_BOUT_SCORE_COLUMNS),
+      fetchSetAttempts(session.exercises.map((exercise) => exercise.id)),
+    ]);
+    const setAttempts = attempts ?? undefined;
+    return boutScores ? { ...session, boutScores, setAttempts } : { ...session, boutScoresUnavailable: true, setAttempts };
   });
 }

@@ -1,4 +1,4 @@
-// Therapist bottom tabs: Home, Patients, Sessions, Profile.
+// Therapist bottom tabs: Home, Patients, Sessions, Groups (MIRA 2.0), Profile.
 
 import { Tabs } from 'expo-router';
 
@@ -22,6 +22,7 @@ export default function TherapistTabsLayout() {
       <Tabs.Screen name="home" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
       <Tabs.Screen name="patients" options={{ title: 'Patients', tabBarIcon: tabIcon('people-outline') }} />
       <Tabs.Screen name="sessions" options={{ title: 'Sessions', tabBarIcon: tabIcon('calendar-outline') }} />
+      <Tabs.Screen name="groups" options={{ title: 'Groups', tabBarIcon: tabIcon('people-circle-outline') }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon('person-outline') }} />
     </Tabs>
   );

@@ -12,6 +12,25 @@ export function isMiraLinkQr(value: unknown): value is string {
   return typeof value === 'string' && MIRA_QR.test(value);
 }
 
+// MIRA 2.0 shared lobby QR (robot-lobby `open`): `MIRA-LOBBY:<token>`. The
+// contract does not fix the token format; this accepts a base64url token of
+// 22-128 characters (at least 128 bits), like the link token.
+const MIRA_LOBBY_QR = /^MIRA-LOBBY:[A-Za-z0-9_-]{22,128}$/;
+
+export function isMiraLobbyQr(value: unknown): value is string {
+  return typeof value === 'string' && MIRA_LOBBY_QR.test(value);
+}
+
+// Which MIRA code was scanned: the robot link (unchanged flow), the shared
+// lobby (join a session), or not a MIRA code (never sent anywhere).
+export type ScannedCodeKind = 'link' | 'lobby' | null;
+
+export function scannedCodeKind(value: unknown): ScannedCodeKind {
+  if (isMiraLinkQr(value)) return 'link';
+  if (isMiraLobbyQr(value)) return 'lobby';
+  return null;
+}
+
 function record(data: unknown, what: string): Record<string, unknown> {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error(`Invalid ${what}`);
   return data as Record<string, unknown>;

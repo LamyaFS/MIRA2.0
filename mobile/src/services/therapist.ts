@@ -16,7 +16,7 @@ import type {
   TherapistSession,
 } from '@/types/therapist';
 
-import { fetchBoutScores } from './boutScores';
+import { fetchBoutScores, fetchSetAttempts } from './boutScores';
 import {
   ASSIGNMENT_COLUMNS,
   CONDITIONS,
@@ -164,14 +164,19 @@ export function fetchTherapistSession(sessionId: string): Promise<TherapistSessi
     // AI movement-quality estimates per bout of 5 repetitions (RLS: the patient's linked therapists only).
     // Optional: any failure marks them unavailable instead of failing the screen.
     // Before the MIRA15 migration the new columns don't exist (42703): read the old ones.
-    const boutScores = await fetchBoutScores(
-      session.exercises.map((exercise) => exercise.id),
-      BOUT_SCORE_COLUMNS,
-      BOUT_SCORE_COLUMNS_BEFORE_MIRA15,
-    );
+    // MIRA 2.0: only accepted bouts come back; set attempts are optional too.
+    const [boutScores, attempts] = await Promise.all([
+      fetchBoutScores(
+        session.exercises.map((exercise) => exercise.id),
+        BOUT_SCORE_COLUMNS,
+        BOUT_SCORE_COLUMNS_BEFORE_MIRA15,
+      ),
+      fetchSetAttempts(session.exercises.map((exercise) => exercise.id)),
+    ]);
+    const setAttempts = attempts ?? undefined;
     return boutScores
-      ? { ...session, boutScores }
-      : { ...session, boutScoresUnavailable: true };
+      ? { ...session, boutScores, setAttempts }
+      : { ...session, boutScoresUnavailable: true, setAttempts };
   });
 }
 

@@ -3,6 +3,9 @@
 // quality estimate per set with the exercise average (therapist only). No device IDs,
 // assignment IDs or security fields are loaded or shown. AI scores are optional:
 // if they fail to load, the session still shows with an "AI scores unavailable" note.
+// MIRA 2.0: only ACCEPTED bouts are shown and averaged; when the robot recorded
+// set attempts, each attempt is listed (verified / wrong exercise / retry) with
+// its own bouts, and the full (Kinect) or limited (laptop camera) assessment.
 
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
@@ -18,11 +21,12 @@ import { InfoNote } from '@/components/ui/InfoNote';
 import { ResourceState } from '@/components/ui/ResourceState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { BoutScoresList } from '@/components/therapist/BoutScoresList';
+import { SetAttemptsList } from '@/components/therapist/SetAttemptsList';
 import { SCORE_DISCLAIMER, SESSION_STATUS_LABELS } from '@/constants/labels';
 import { useTherapistSession } from '@/hooks/therapist';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { formatDateTime } from '@/lib/format';
-import { BOUT_SCORES_UNAVAILABLE, boutScoreNote } from '@/lib/boutScores';
+import { BOUT_SCORES_UNAVAILABLE, boutScoreNote, legacyBouts } from '@/lib/boutScores';
 import { spacing, typography } from '@/theme';
 
 export default function TherapistSessionDetailScreen() {
@@ -61,12 +65,18 @@ export default function TherapistSessionDetailScreen() {
               {item.exercises.length === 0 ? (
                 <EmptyState title="No exercises" message="This session has no exercises." />
               ) : (
-                item.exercises.map((exercise) => (
-                  <View key={exercise.id} style={styles.exercise}>
-                    <SessionExerciseCard item={exercise} sessionStatus={item.status} />
-                    <BoutScoresList scores={item.boutScores?.[exercise.id] ?? []} />
-                  </View>
-                ))
+                item.exercises.map((exercise) => {
+                  const scores = item.boutScores?.[exercise.id] ?? [];
+                  const attempts = item.setAttempts?.[exercise.id] ?? [];
+                  return (
+                    <View key={exercise.id} style={styles.exercise}>
+                      <SessionExerciseCard item={exercise} sessionStatus={item.status} />
+                      <SetAttemptsList attempts={attempts} scores={scores} />
+                      {/* Bouts without an attempt (MIRA rows), or all bouts when attempts are unavailable. */}
+                      <BoutScoresList scores={attempts.length > 0 ? legacyBouts(scores) : scores} />
+                    </View>
+                  );
+                })
               )}
 
               {hasScores ? <InfoNote message={SCORE_DISCLAIMER} /> : null}

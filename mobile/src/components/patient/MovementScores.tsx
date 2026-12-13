@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
-import { exerciseReport, REPORT_LABEL, REPORT_TITLE, type BoutScore } from '@/lib/boutScores';
+import { exerciseReport, NO_AVERAGE, REPORT_LABEL, REPORT_TITLE, type BoutScore } from '@/lib/boutScores';
 import { colors, spacing, typography } from '@/theme';
 
 export function MovementScores({ scores }: { scores: BoutScore[] }) {
@@ -30,7 +30,8 @@ export function MovementScores({ scores }: { scores: BoutScore[] }) {
           {set.average ? <Text style={typography.caption}>{set.average}</Text> : null}
         </View>
       ))}
-      {report.average ? <Text style={[typography.caption, styles.average]}>{report.average}</Text> : null}
+      {/* Nothing scored (for example scoring not available): "—", never 0. */}
+      <Text style={[typography.caption, styles.average]}>{report.average ?? `Exercise average: ${NO_AVERAGE}`}</Text>
     </Card>
   );
 }

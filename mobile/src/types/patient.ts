@@ -3,7 +3,7 @@
 // (created_by_therapist_id, device_id, assignment_id on session exercises,
 // onboarding security fields) are deliberately not part of these types.
 
-import type { BoutScore } from '@/lib/boutScores';
+import type { BoutScore, SetAttempt } from '@/lib/boutScores';
 
 export type ConditionType = 'lower_back_pain' | 'stroke' | 'parkinsons';
 
@@ -83,6 +83,8 @@ export interface RehabSession {
   boutScores?: Record<string, BoutScore[]>;
   // The bout_scores request failed; the session itself still loaded.
   boutScoresUnavailable?: boolean;
+  // MIRA 2.0 set attempts by session exercise id (absent when unavailable).
+  setAttempts?: Record<string, SetAttempt[]>;
 }
 
 export interface ProgressSummary {

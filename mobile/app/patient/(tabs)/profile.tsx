@@ -61,6 +61,12 @@ export default function PatientProfileScreen() {
       <ProfileSection title="Personal">
         <ListItem title="My Information" icon="person-outline" onPress={() => router.push('/patient/edit-profile')} />
         <ListItem title="Change Password" icon="key-outline" onPress={() => router.push('/patient/change-password')} />
+        <ListItem
+          title="Facial Recognition"
+          subtitle="Optional · status and withdrawal"
+          icon="scan-outline"
+          onPress={() => router.push('/patient/face-id')}
+        />
       </ProfileSection>
 
       <ResourceState {...therapists} onRetry={therapists.reload}>

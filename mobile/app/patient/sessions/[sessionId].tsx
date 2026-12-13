@@ -1,6 +1,7 @@
 // Session detail and report: date, status, each exercise's prescription
 // snapshot and completion, the patient's own AI movement scores per 5
-// repetitions (MovementScores), score and AI feedback. No device IDs,
+// repetitions (MovementScores; accepted bouts only), the own set attempts
+// (MyAttempts, MIRA 2.0), score and AI feedback. No device IDs,
 // assignment IDs or therapist notes are loaded or shown.
 
 import { router, useLocalSearchParams } from 'expo-router';
@@ -9,6 +10,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
 import { MovementScores } from '@/components/patient/MovementScores';
+import { MyAttempts } from '@/components/patient/MyAttempts';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SESSION_STATUS_TONES } from '@/components/patient/exerciseVisuals';
@@ -76,6 +78,7 @@ export default function SessionDetailScreen() {
               {item.exercises.map((exercise) => (
                 <View key={exercise.id} style={styles.exercise}>
                   <SessionExerciseCard item={exercise} sessionStatus={item.status} />
+                  <MyAttempts attempts={item.setAttempts?.[exercise.id] ?? []} scores={item.boutScores?.[exercise.id] ?? []} />
                   <MovementScores scores={item.boutScores?.[exercise.id] ?? []} />
                 </View>
               ))}

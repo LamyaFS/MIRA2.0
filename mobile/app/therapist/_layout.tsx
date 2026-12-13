@@ -22,6 +22,8 @@ export default function TherapistLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="patients/[patientId]" options={{ title: 'Patient' }} />
       <Stack.Screen name="sessions/[sessionId]" options={{ title: 'Session Details' }} />
+      <Stack.Screen name="groups/new" options={{ title: 'New Group Session' }} />
+      <Stack.Screen name="groups/[groupId]" options={{ title: 'Group Session' }} />
       <Stack.Screen name="note-editor" options={{ title: 'Therapist Note' }} />
       <Stack.Screen name="prescription-editor" options={{ title: 'Prescription' }} />
       <Stack.Screen name="add-patient" options={{ title: 'Add Patient' }} />

@@ -12,6 +12,7 @@ import { RobotLinkCard } from '@/components/patient/RobotLinkCard';
 import { SessionCard } from '@/components/patient/SessionCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
+import { ListItem } from '@/components/ui/ListItem';
 import { ExerciseThumbnail } from '@/components/ui/ExerciseImage';
 import { ResourceState } from '@/components/ui/ResourceState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -56,6 +57,22 @@ export default function PatientHomeScreen() {
       </ResourceState>
 
       <RobotLinkCard link={robot} />
+
+      {/* MIRA 2.0 */}
+      <Card>
+        <ListItem
+          title="Group sessions"
+          subtitle="See your group sessions and join at MIRA"
+          icon="people-outline"
+          onPress={() => router.push('/patient/group-sessions')}
+        />
+        <ListItem
+          title="Call MIRA"
+          subtitle="Demonstration: MIRA's movement is simulated"
+          icon="navigate-outline"
+          onPress={() => router.push('/patient/call-mira')}
+        />
+      </Card>
 
       <SectionHeader
         title="Your Exercise Plan"

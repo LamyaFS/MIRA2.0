@@ -13,6 +13,7 @@ import {
   formatAverage,
   formatBoutScore,
   LOW_CONFIDENCE,
+  NO_AVERAGE,
   type BoutScore,
 } from '@/lib/boutScores';
 import { colors, spacing, typography } from '@/theme';
@@ -38,7 +39,10 @@ export function BoutScoresList({ scores }: { scores: BoutScore[] }) {
           {set.average ? <Text style={typography.caption}>{formatAverage('Set average', set.average)}</Text> : null}
         </View>
       ))}
-      {average ? <Text style={[typography.caption, styles.average]}>{formatAverage('Exercise average', average)}</Text> : null}
+      {/* No scored bout (for example scoring not available): "—", never 0. */}
+      <Text style={[typography.caption, styles.average]}>
+        {average ? formatAverage('Exercise average', average) : `Exercise average: ${NO_AVERAGE}`}
+      </Text>
     </View>
   );
 }

@@ -1,6 +1,7 @@
 // Therapist view of one actively linked patient: plan (read-only), session
 // summary, recent sessions, AI feedback and private therapist notes.
 // Everything is limited by RLS to the current active relationship.
+// MIRA 2.0: optional facial recognition consent / withdrawal (FaceEnrollmentCard).
 // "Remove Patient" ends only this therapist's relationship (remove-patient Edge
 // Function); the patient's account and history are preserved.
 
@@ -9,6 +10,7 @@ import { useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
+import { FaceEnrollmentCard } from '@/components/FaceEnrollmentCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { FeedbackList } from '@/components/patient/FeedbackList';
@@ -244,6 +246,9 @@ Their previous rehabilitation history will be preserved.`,
                   )
                 }
               </ResourceState>
+
+              <SectionHeader title="Facial Recognition" />
+              <FaceEnrollmentCard patientId={patient.id} />
 
               <SectionHeader title="Manage Patient" />
               <InfoNote message="Removing ends your care relationship with this patient and deactivates your prescriptions. Their account and rehabilitation history are kept." />
