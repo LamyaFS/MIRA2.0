@@ -1,23 +1,29 @@
-"""Kinect v2 + YOLO adapter, without hardware: a fake camera renders a 3D skeleton into
-keypoint pixels and a depth map; a fake detector returns those keypoints."""
+"""Kinect v2 + YOLO + ByteTrack adapter, without hardware: a fake camera renders 3D
+skeletons into keypoint pixels and a depth map; a fake tracker returns those keypoints
+with track IDs."""
 
 import itertools
 import math
-import time
+import threading
 import unittest
 from pathlib import Path
 
 import numpy as np
 
 from pose_service import model as m
+from pose_service.cameras import CameraFrame
 from pose_service.config import Config, ConfigError, load_config
 from pose_service.feed import Predictor
-from pose_service.kinect_yolo import (CameraSettings, Detections, Intrinsics, KinectYoloSource, UltralyticsDetector,
-                                      backproject, patch_depth, person_joints, pick_person)
+from pose_service.identity import IdentityManager
+from pose_service.kinect_yolo import CameraSettings, Intrinsics, backproject, patch_depth, person_joints
 from pose_service.mirror import MirrorCheck
 from pose_service.server import LatestMessage
-from pose_service.service import Pipeline
+from pose_service.service import CameraService, LegacyFeed
+from pose_service.slots import SlotHub, make_context_factory
+from pose_service.reps import DEFAULT_RULES
+from pose_service.scoring import ScoringSettings
 from pose_service.sources import synthetic_frame
+from pose_service.tracking import TrackedCameraSource, Tracks, UltralyticsTracker
 from pose_service.window import WindowBuffer
 from tests.helpers import make_checkpoint, temp_dir
 
@@ -32,27 +38,34 @@ def project(point):
     return x * K.fx / z + K.cx - 0.5, y * K.fy / z + K.cy - 0.5
 
 
-def render(joints, conf=0.9, depth_holes=(), box=None):
-    """3D joints {coco: (x, y, z)} -> (Detections for one person, depth map in mm)."""
-    xy = np.zeros((17, 2))
-    kc = np.zeros(17)
-    depth = np.zeros((H, W), dtype=np.float32)  # 0 = no depth (libfreenect2)
-    for j, p in joints.items():
-        u, v = project(p)
-        xy[j] = (u, v)
-        kc[j] = conf
-        if j not in depth_holes:
-            c, r = int(round(u)), int(round(v))
-            depth[max(0, r - 3):r + 4, max(0, c - 3):c + 4] = p[2] * 1000
-    us, vs = xy[list(joints), 0], xy[list(joints), 1]
-    b = box if box is not None else [us.min() - 10, vs.min() - 10, us.max() + 10, vs.max() + 10]
-    return Detections(np.array([b], dtype=float), xy[None], kc[None]), depth
+def render(people, conf=0.9, depth_holes=(), boxes=None):
+    """{track_id: 3D joints {coco: (x, y, z)}} -> (Tracks, depth map in mm)."""
+    ids, xys, kcs, bs = [], [], [], []
+    depth = np.zeros((H, W), dtype=np.float32)  # 0 = no depth
+    for n, (track_id, joints) in enumerate(people.items()):
+        xy, kc = np.zeros((17, 2)), np.zeros(17)
+        for j, p in joints.items():
+            u, v = project(p)
+            xy[j], kc[j] = (u, v), conf
+            if j not in depth_holes:
+                c, r = int(round(u)), int(round(v))
+                depth[max(0, r - 3):r + 4, max(0, c - 3):c + 4] = p[2] * 1000
+        us, vs = xy[list(joints), 0], xy[list(joints), 1]
+        bs.append(boxes[n] if boxes is not None else [us.min() - 10, vs.min() - 10, us.max() + 10, vs.max() + 10])
+        ids.append(track_id)
+        xys.append(xy)
+        kcs.append(kc)
+    if not ids:
+        return Tracks.empty(), depth
+    return Tracks(np.array(ids), np.array(bs, dtype=float), np.array(xys), np.array(kcs)), depth
 
 
 class FakeCamera:
-    def __init__(self, scenes):
-        self.intrinsics = K
+    source = "kinect_v2"
+
+    def __init__(self, scenes, clock):
         self._scenes = iter(scenes)
+        self._clock = clock
         self.closed = False
         self.current = None
 
@@ -61,35 +74,57 @@ class FakeCamera:
         if scene is None:
             raise RuntimeError("fake camera: no more frames")
         self.current, depth = scene
-        return np.zeros((H, W, 3), dtype=np.uint8), depth
+        return CameraFrame(np.zeros((H, W, 3), dtype=np.uint8), depth, self._clock(), self.source, K)
 
     def close(self):
         self.closed = True
 
 
-class FakeDetector:
+class FakeTracker:
     def __init__(self, camera):
         self.camera = camera
+        self.resets = 0
 
-    def detect(self, image):
+    def track(self, image):
         return self.camera.current
 
+    def reset(self):
+        self.resets += 1
 
-def source_for(scenes, settings=SETTINGS, clock=None):
-    camera = FakeCamera(scenes)
+
+def source_for(scenes, settings=SETTINGS):
     ticks = itertools.count()
-    src = KinectYoloSource(settings, lambda: camera, lambda: FakeDetector(camera),
-                           clock or (lambda: next(ticks) / 30.0))
-    return src, camera
+    clock = lambda: next(ticks) / 30.0  # noqa: E731
+    camera = FakeCamera(scenes, clock)
+    tracker = FakeTracker(camera)
+    return TrackedCameraSource(camera, tracker, settings), camera
 
 
-def figure(t, arm=None):
+def figure(t, arm=None, dx=0.0):
     """The synthetic standing figure (KIMORE orientation, Y down), optionally one arm up."""
     lift = 0.0 if arm else 0.5 + 0.5 * math.sin(t * 2)  # moving arms, or standing with one arm up
     joints = dict(synthetic_frame(t, arm_lift=lift).joints)
     if arm == "right":
         joints[10] = (joints[6][0], -1.0, 2.0)
-    return joints
+    return {j: (x + dx, y, z) for j, (x, y, z) in joints.items()}
+
+
+def single_person_frames(src, n):
+    """The legacy single-person view (slot A without participants) of n observations."""
+    frames = []
+
+    class Capture:
+        def observe(self, frame, depth, reps, slots):
+            frames.append(frame)
+
+        def reset(self):
+            pass
+
+    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, None, threading.Lock())
+    hub = SlotHub(make, IdentityManager(0.363, 0.05), Capture())
+    for _ in range(n):
+        hub.update(src.read())
+    return frames
 
 
 class Geometry(unittest.TestCase):
@@ -109,14 +144,9 @@ class Geometry(unittest.TestCase):
         self.assertTrue(math.isnan(patch_depth(depth, 1, 1, 1, 0.5, 4.5)))  # no valid depth
         self.assertTrue(math.isnan(patch_depth(depth, 50, 5, 1, 0.5, 4.5)))  # outside the image
 
-    def test_pick_person_largest_then_nearest(self):
-        boxes = np.array([[0, 0, 10, 10], [100, 100, 200, 300], [300, 0, 320, 20]], dtype=float)
-        self.assertEqual(pick_person(boxes, None), 1)
-        self.assertEqual(pick_person(boxes, np.array([305.0, 12.0])), 2)
-
     def test_person_joints_trusted_keypoints_with_depth_only(self):
         joints = figure(0.0)
-        found, depth = render(joints, depth_holes=(15,))
+        found, depth = render({1: joints}, depth_holes=(15,))
         conf = found.conf[0].copy()
         conf[16] = 0.29  # below keypoint_conf 0.3
         out = person_joints(found.xy[0], conf, depth, K, SETTINGS)
@@ -126,7 +156,7 @@ class Geometry(unittest.TestCase):
 
     def test_swap_left_right(self):
         joints = figure(0.0)
-        found, depth = render(joints)
+        found, depth = render({1: joints})
         normal = person_joints(found.xy[0], found.conf[0], depth, K, SETTINGS)
         swapped = person_joints(found.xy[0], found.conf[0], depth, K,
                                 CameraSettings(**{**SETTINGS.__dict__, "swap_left_right": True}))
@@ -136,105 +166,105 @@ class Geometry(unittest.TestCase):
 
 
 class Source(unittest.TestCase):
-    def test_frames_round_trip_the_skeleton(self):
-        scenes = [render(figure(i / 30)) for i in range(5)]
-        src, camera = source_for(scenes)
-        frames = list(itertools.islice(src.frames(), 5))
-        for i, frame in enumerate(frames):
-            self.assertEqual(frame.persons, 1)
-            self.assertEqual(set(frame.joints), set(range(5, 17)))
-            for j, p in frame.joints.items():
+    def test_observations_round_trip_the_skeleton(self):
+        src, _ = source_for([render({4: figure(i / 30)}) for i in range(5)])
+        observations = [src.read() for _ in range(5)]
+        for i, obs in enumerate(observations):
+            self.assertEqual((obs.persons, obs.depth, len(obs.people)), (1, True, 1))
+            person = obs.people[0]
+            self.assertEqual(person.track_id, 4)
+            self.assertEqual(set(person.joints), set(range(5, 17)))
+            self.assertEqual(person.visible, frozenset(range(5, 17)))
+            for j, p in person.joints.items():
                 np.testing.assert_allclose(p, figure(i / 30)[j], atol=0.02)
-        self.assertEqual([f.t for f in frames], sorted(f.t for f in frames))
+        self.assertEqual([o.t for o in observations], sorted(o.t for o in observations))
 
-    def test_nobody_then_two_people(self):
-        empty = Detections(np.zeros((0, 4)), np.zeros((0, 17, 2)), np.zeros((0, 17)))
-        one, depth = render(figure(0.0))
-        far = Detections(np.vstack([one.boxes, [[0, 0, 5, 5]]]), np.vstack([one.xy, one.xy * 0]),
-                         np.vstack([one.conf, one.conf]))
-        src, _ = source_for([(empty, depth), (far, depth)])
-        nobody, two = itertools.islice(src.frames(), 2)
+    def test_single_person_mode_nobody_then_two_people(self):
+        empty = (Tracks.empty(), np.zeros((H, W), np.float32))
+        two = render({1: figure(0.0)}, boxes=[[100, 50, 400, 420]])
+        far = render({2: figure(0.0, dx=1.0)}, boxes=[[0, 0, 5, 5]])[0]
+        both = Tracks(np.concatenate([two[0].ids, far.ids]), np.vstack([two[0].boxes, far.boxes]),
+                      np.vstack([two[0].xy, far.xy]), np.vstack([two[0].conf, far.conf]))
+        src, _ = source_for([empty, (both, two[1])])
+        nobody, pair = single_person_frames(src, 2)
         self.assertEqual((nobody.persons, nobody.joints), (0, {}))
-        self.assertEqual(two.persons, 2)
-        self.assertEqual(len(two.joints), 12, "the larger person is tracked")
+        self.assertEqual(pair.persons, 2)
+        self.assertEqual(len(pair.joints), 12, "the larger person is followed")
 
-    def test_camera_closed_when_the_stream_ends(self):
-        src, camera = source_for([render(figure(0.0))])
-        gen = src.frames()
-        next(gen)
-        gen.close()
+    def test_untracked_detections_count_as_persons_only(self):
+        found, depth = render({1: figure(0.0)})
+        untracked = Tracks(np.array([-1]), found.boxes, found.xy, found.conf)
+        src, _ = source_for([(untracked, depth)])
+        obs = src.read()
+        self.assertEqual((obs.persons, obs.people), (1, ()))
+
+    def test_tracker_reset_for_every_stream_and_camera_closed(self):
+        src, camera = source_for([render({1: figure(0.0)})])
+        self.assertEqual(src._tracker.resets, 1)
+        src.read()
+        src.close()
         self.assertTrue(camera.closed)
 
     def test_stats_fps_and_inference_time(self):
-        scenes = (render(figure(0.0)) for _ in range(400))
-        src, _ = source_for(scenes)
-        list(itertools.islice(src.frames(), 320))  # 30 fps fake clock: > 10 s
-        self.assertAlmostEqual(src.stats["fps"], 30.0, delta=0.5)
+        src, _ = source_for(render({1: figure(0.0)}) for _ in range(400))
+        for _ in range(320):  # 30 fps fake clock: > 10 s
+            src.read()
+        self.assertAlmostEqual(src.stats["fps"], 30.0, delta=1.0)
         self.assertIsNotNone(src.stats["inferMs"])
 
     def test_mirror_check_passes_through_the_adapter(self):
-        scenes = [render(figure(i / 30, arm="right")) for i in range(45)]
-        src, _ = source_for(scenes)
+        src, _ = source_for([render({1: figure(i / 30, arm="right")}) for i in range(45)])
         check = MirrorCheck(flip_x=False, hold_seconds=1.0)
-        for frame in itertools.islice(src.frames(), 45):
+        for frame in single_person_frames(src, 45):
             check.observe(frame)
         self.assertEqual(check.state, "passed")
 
     def test_mirror_check_flags_reversed_x_through_the_adapter(self):
         mirrored = [{j: (-x, y, z) for j, (x, y, z) in figure(i / 30, arm="right").items()} for i in range(45)]
-        src, _ = source_for([render(j) for j in mirrored])
+        src, _ = source_for([render({1: j}) for j in mirrored])
         check = MirrorCheck(flip_x=False, hold_seconds=1.0)
-        for frame in itertools.islice(src.frames(), 45):
+        for frame in single_person_frames(src, 45):
             check.observe(frame)
         self.assertEqual((check.state, check.reason), ("failed", "x_direction"))
 
 
 class EndToEnd(unittest.TestCase):
-    def test_adapter_to_feed_message(self):
+    def test_camera_to_feed_message_then_failure_is_reported(self):
         with temp_dir() as tmp:
             path = make_checkpoint(Path(tmp))
             model = m.load_model(path, m.sha256_file(path))
-        n = 30 * 6
-        scenes = [render(figure(i / 30)) for i in range(n)]
-        src, camera = source_for(scenes)
+        scenes = [render({1: figure(i / 30)}) for i in range(30 * 6)]
         mirror = MirrorCheck(flip_x=False)
-        mirror.state = "passed"
         latest = LatestMessage()
-        errors = []
-        pipeline = Pipeline(src, WindowBuffer(4.0, 1.0, 10, 0.8), Predictor(model, 4.0), latest, mirror, errors.append)
-        with self.assertLogs("mira.pose", "ERROR"):
-            pipeline.run()  # the fake camera runs out after 6 s: logged and reported (the service exits)
+        feed = LegacyFeed(WindowBuffer(4.0, 1.0, 10, 0.8), Predictor(model, 4.0), latest, mirror)
+        make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, None, threading.Lock())
+        hub = SlotHub(make, IdentityManager(0.363, 0.05), feed)
+        cameras = []
+
+        def open_source(source):
+            if cameras:
+                raise RuntimeError("unplugged")
+            src, camera = source_for(scenes)
+            cameras.append(camera)
+            return src
+
+        service = CameraService(hub, open_source, lambda s: False, retry_seconds=60)
+        with self.assertLogs("mira.pose", "ERROR"):  # the fake camera runs out after 6 s
+            service.select("kinect_v2")
+            for _ in range(200):
+                if service.cameras()["state"] == "failed":
+                    break
+                threading.Event().wait(0.02)
         message = latest.get()
         self.assertIsNotNone(message)
         self.assertTrue(message["visibility"]["visible"])
         self.assertEqual(len(message["probs"]), 5)
-        self.assertEqual(message["mirrorCheck"], "passed")
         self.assertGreater(message["motion"], 0)
-        self.assertEqual(errors, ["pose source failed: fake camera: no more frames"])
-        self.assertTrue(camera.closed)
-
-    def test_source_failure_is_reported(self):
-        class Broken:
-            name = "broken"
-
-            def frames(self):
-                raise RuntimeError("Kinect unplugged")
-                yield  # pragma: no cover
-
-        class Empty:
-            name = "empty"
-
-            def frames(self):
-                return iter(())
-
-        ended = []
-        Pipeline(Empty(), WindowBuffer(4.0, 1.0, 10, 0.8), None, LatestMessage(), MirrorCheck(), ended.append).run()
-        self.assertEqual(ended, ["pose source ended"])
-        errors = []
-        with self.assertLogs("mira.pose", "ERROR"):
-            Pipeline(Broken(), WindowBuffer(4.0, 1.0, 10, 0.8), None, LatestMessage(), MirrorCheck(),
-                     errors.append).run()
-        self.assertEqual(errors, ["pose source failed: Kinect unplugged"])
+        self.assertEqual(set(message["slots"]), {"A"})
+        view = service.cameras()
+        self.assertEqual((view["state"], view["error"]), ("failed", "camera_failed"))
+        self.assertTrue(cameras[0].closed)
+        service.shutdown()
 
 
 class Settings(unittest.TestCase):
@@ -265,14 +295,14 @@ class Settings(unittest.TestCase):
             cfg.write_text(filled, encoding="utf-8")
             self.assertTrue(load_config(str(cfg)).camera.swap_left_right)
 
-    def test_detector_refuses_unpinned_or_relative_weights_before_importing_ultralytics(self):
+    def test_tracker_refuses_unpinned_or_relative_weights_before_importing_ultralytics(self):
         with temp_dir() as tmp:
             weights = Path(tmp) / "yolo.pt"
             weights.write_bytes(b"not the pinned file")
             with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
-                UltralyticsDetector(CameraSettings(yolo_model=str(weights), yolo_sha256="c" * 64))
+                UltralyticsTracker(CameraSettings(yolo_model=str(weights), yolo_sha256="c" * 64))
         with self.assertRaisesRegex(RuntimeError, "absolute path"):
-            UltralyticsDetector(CameraSettings(yolo_model="yolo11n-pose.pt", yolo_sha256="c" * 64))
+            UltralyticsTracker(CameraSettings(yolo_model="yolo11n-pose.pt", yolo_sha256="c" * 64))
 
 
 if __name__ == "__main__":

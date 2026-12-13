@@ -1,13 +1,20 @@
-"""Local read-only feed: GET /v1/health, GET /v1/prediction,
-GET /v1/bout/<E1..E5>/<from>/<to> (exercise check + score of one bout) and
-GET /v1/check/<E1..E5>/<from>/<to> (exercise check only). Service times in seconds.
+"""Local feed and control API on 127.0.0.1 (docs/mira2/CONTRACT.md section 2).
+
+GET  /v1/health, /v1/prediction (slot A, v1 fields + `slots`), /v1/cameras,
+     /v1/participants, /v1/bout[/<slot>]/<E>/<from>/<to> (exercise check + score of
+     one bout), /v1/check[/<slot>]/<E>/<from>/<to> (check only); no slot = slot A.
+POST /v1/camera, /v1/participants, /v1/assign, /v1/unassign, /v1/enroll/capture,
+     /v1/set/start, /v1/set/stop, /v1/verify (bodies validated in api.py).
+Service times in seconds.
 
 Request checks (same approach as the network agent):
 1. The Host header must be the loopback address and port we listen on.
 2. Every request needs `X-MIRA-Agent: 1` (a browser cannot send it from
    another site without a CORS preflight, which we refuse).
 3. A browser Origin, when present, must be one of the configured kiosk origins.
-4. GET only; no query strings; nothing is logged per request.
+4. No query strings; POST only on the routes above, with
+   `Content-Type: application/json` and a body of at most 64 KiB.
+5. Nothing is logged per request.
 """
 
 from __future__ import annotations
@@ -20,25 +27,31 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import Config
+from .slots import HubError
 
 log = logging.getLogger("mira.pose.server")
 
 
-# /v1/bout/E5/123.40/158.90: exercise, bout start and end in service seconds.
-ANALYSIS_PATH = re.compile(r"/v1/(bout|check)/(E[1-5])/(\d{1,7}(?:\.\d{1,3})?)/(\d{1,7}(?:\.\d{1,3})?)")
+# /v1/bout/A/E5/123.40/158.90: slot (optional, default A), exercise, bout start and end in service seconds.
+ANALYSIS_PATH = re.compile(r"/v1/(bout|check)/(?:([ABC])/)?(E[1-5])/(\d{1,7}(?:\.\d{1,3})?)/(\d{1,7}(?:\.\d{1,3})?)")
 ANALYSIS_WAIT_SECONDS = 15.0  # a bout and a stall check may overlap: wait, then 429
+POST_ROUTES = frozenset({"/v1/camera", "/v1/participants", "/v1/assign", "/v1/unassign", "/v1/enroll/capture",
+                         "/v1/set/start", "/v1/set/stop", "/v1/verify"})
+MAX_BODY_BYTES = 64 * 1024
+DRAIN_LIMIT_BYTES = 1024 * 1024
 
 
 class LatestMessage:
     """Thread-safe holder for the newest feed message. The window prediction
-    changes once per stride; the repetition counters (`reps`) change on every
-    camera frame and are merged in when the message is read, so counts are
-    always current."""
+    changes once per stride; the repetition counters (`reps`, slot A) and the
+    per-slot summary (`slots`) change on every camera frame and are merged in
+    when the message is read, so counts are always current."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._message: dict | None = None
         self._reps: dict | None = None
+        self._slots: dict | None = None
 
     def set(self, message: dict) -> None:
         with self._lock:
@@ -48,11 +61,20 @@ class LatestMessage:
         with self._lock:
             self._reps = reps
 
+    def set_slots(self, slots: dict) -> None:
+        with self._lock:
+            self._slots = slots
+
+    def clear(self) -> None:
+        with self._lock:
+            self._message = self._reps = self._slots = None
+
     def get(self) -> dict | None:
         with self._lock:
             if self._message is None:
                 return None
-            return {**self._message, "reps": self._reps} if self._reps is not None else self._message
+            extra = {k: v for k, v in (("reps", self._reps), ("slots", self._slots)) if v is not None}
+            return {**self._message, **extra} if extra else self._message
 
 
 class FeedServer(ThreadingHTTPServer):
@@ -60,11 +82,12 @@ class FeedServer(ThreadingHTTPServer):
     allow_reuse_address = False
 
     def __init__(self, config: Config, latest: LatestMessage, health: Callable[[], dict], port: int | None = None,
-                 analyzer=None):
+                 analyzer=None, control=None):
         self.config = config
         self.latest = latest
         self.health = health
-        self.analyzer = analyzer  # scoring.BoutAnalyzer or None (no analysis)
+        self.analyzer = analyzer  # scoring.BoutAnalyzer for slot A when there is no control (tests)
+        self.control = control  # api.Control: cameras, participants, sets; None = feed only
         super().__init__((config.listen_host, config.listen_port if port is None else port), FeedHandler)
         bound = self.server_address[1]
         self.allowed_hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}"}
@@ -84,23 +107,33 @@ class FeedHandler(BaseHTTPRequestHandler):
         if not self._host_ok() or origin not in self.server.config.allowed_origins:
             return self._reply(403, {"code": "invalid_request"})
         self._reply(204, None, {
-            "Access-Control-Allow-Methods": "GET",
-            "Access-Control-Allow-Headers": "X-MIRA-Agent",
+            "Access-Control-Allow-Methods": "GET, POST",
+            "Access-Control-Allow-Headers": "X-MIRA-Agent, Content-Type",
             "Access-Control-Max-Age": "600",
             **({"Access-Control-Allow-Private-Network": "true"}
                if self.headers.get("Access-Control-Request-Private-Network") == "true" else {}),
         })
 
-    def do_GET(self) -> None:
+    def _checks_ok(self) -> bool:
+        """The common request checks; replies and returns False when one fails."""
         if not self._host_ok():
-            return self._reply(403, {"code": "invalid_request"})
+            self._reply(403, {"code": "invalid_request"})
+            return False
         origin = self.headers.get("Origin")
         if origin is not None and origin not in self.server.config.allowed_origins:
-            return self._reply(403, {"code": "invalid_request"})
+            self._reply(403, {"code": "invalid_request"})
+            return False
         if self.headers.get("X-MIRA-Agent") != "1":
-            return self._reply(403, {"code": "invalid_request"})
+            self._reply(403, {"code": "invalid_request"})
+            return False
         if "?" in self.path:
-            return self._reply(400, {"code": "invalid_request"})
+            self._reply(400, {"code": "invalid_request"})
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        if not self._checks_ok():
+            return
         if self.path == "/v1/health":
             return self._reply(200, self.server.health())
         if self.path == "/v1/prediction":
@@ -108,34 +141,76 @@ class FeedHandler(BaseHTTPRequestHandler):
             return self._reply(200, message) if message is not None else self._reply(204, None)
         analysis = ANALYSIS_PATH.fullmatch(self.path)
         if analysis:
-            kind, code = analysis.group(1), analysis.group(2)
-            return self._analyse(kind, code, float(analysis.group(3)), float(analysis.group(4)))
+            kind, slot, code = analysis.group(1), analysis.group(2) or "A", analysis.group(3)
+            return self._analyse(kind, slot, code, float(analysis.group(4)), float(analysis.group(5)))
         if self.path.startswith(("/v1/bout/", "/v1/check/")):
             return self._reply(400, {"code": "invalid_request"})
-        return self._reply(404, {"code": "not_found"})
+        if self.path in POST_ROUTES and self.path != "/v1/participants":  # participants: GET and POST
+            return self._reply(405, {"code": "method_not_allowed"})
+        body = self.server.control.get(self.path) if self.server.control is not None else None
+        return self._reply(200, body) if body is not None else self._reply(404, {"code": "not_found"})
 
-    def _analyse(self, kind: str, code: str, t_from: float, t_to: float) -> None:
+    def _analyse(self, kind: str, slot: str, code: str, t_from: float, t_to: float) -> None:
         if t_to <= t_from:
             return self._reply(400, {"code": "invalid_request"})
-        analyzer = self.server.analyzer
-        if analyzer is None:
+        control = self.server.control
+        analyzer = control.analyzer_for(slot) if control is not None else (self.server.analyzer if slot == "A" else None)
+        # RGB-only camera: no metric 3D joints for the activity model or the scorer.
+        reason = "no_depth" if control is not None and not control.hub.depth else "unavailable"
+        if analyzer is None or reason == "no_depth":
             none = {"result": "unavailable", "detected": None, "confidence": None}
-            return self._reply(200, {"v": 2, "exercise": code, **none, "reason": "unavailable"} if kind == "check"
-                               else {"v": 2, "exercise": code, "check": none, "scored": False, "reason": "unavailable"})
+            return self._reply(200, {"v": 2, "exercise": code, **none, "reason": reason} if kind == "check"
+                               else {"v": 2, "exercise": code, "check": none, "scored": False, "reason": reason})
         if not analyzer.lock.acquire(timeout=ANALYSIS_WAIT_SECONDS):
             return self._reply(429, {"code": "busy"})  # one analysis at a time
         try:
             run = analyzer.bout if kind == "bout" else analyzer.check
             result = run(code, t_from, t_to)
-            log.info("%s %s %.1f-%.1f s: %s", kind, code, t_from, t_to, json.dumps(result))
+            log.info("%s %s %s %.1f-%.1f s: %s", kind, slot, code, t_from, t_to, json.dumps(result))
             return self._reply(200, result)
         finally:
             analyzer.lock.release()
 
     def do_POST(self) -> None:
+        if not self._checks_ok():
+            return
+        if self.path not in POST_ROUTES:
+            return self._reply(405, {"code": "method_not_allowed"})
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            return self._reply(415, {"code": "invalid_request"})
+        if self.headers.get("Transfer-Encoding"):
+            return self._reply(411, {"code": "invalid_request"})
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self._reply(411, {"code": "invalid_request"})
+        if length > MAX_BODY_BYTES:
+            # Read a moderately large body away so the client sees the 413; drop the rest.
+            if length <= DRAIN_LIMIT_BYTES:
+                self.rfile.read(length)
+            self.close_connection = True
+            return self._reply(413, {"code": "too_large"})
+        if length <= 0:
+            return self._reply(400, {"code": "invalid_request"})
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"), parse_constant=_no_constants)
+        except (ValueError, UnicodeDecodeError):
+            return self._reply(400, {"code": "invalid_request"})
+        if not isinstance(body, dict):
+            return self._reply(400, {"code": "invalid_request"})
+        if self.server.control is None:
+            return self._reply(503, {"code": "unavailable"})
+        try:
+            status, reply = self.server.control.post(self.path, body)
+        except HubError as error:
+            return self._reply(error.status, {"code": error.code})
+        return self._reply(status, reply)
+
+    def do_PUT(self) -> None:
         self._reply(405, {"code": "method_not_allowed"})
 
-    do_PUT = do_DELETE = do_PATCH = do_POST  # noqa: N815
+    do_DELETE = do_PATCH = do_PUT  # noqa: N815
 
     def _host_ok(self) -> bool:
         return self.headers.get("Host") in self.server.allowed_hosts
@@ -157,3 +232,7 @@ class FeedHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+
+def _no_constants(name: str):
+    raise ValueError(f"{name} is not allowed")

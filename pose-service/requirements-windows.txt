@@ -1,0 +1,23 @@
+# MIRA 2.0 pose service - Windows laptop with an NVIDIA GPU (CUDA 12.8 PyTorch).
+# Direct dependencies, pinned to the versions installed and tested in pose-service/.venv
+# (Python 3.12, 2026-12-13); pip resolves their own dependencies.
+#   python -m venv .venv
+#   .venv\Scripts\python -m pip install -r requirements-windows.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+numpy==2.5.4
+# YOLO pose + ByteTrack (tracking.py). ByteTrack needs `lap`; installed here so that
+# ultralytics never installs it by itself at run time (YOLO_AUTOINSTALL is off).
+ultralytics==8.4.236
+lap==0.5.14
+# Webcam capture and YuNet/SFace face recognition (cameras.py, faces.py).
+opencv-python==5.1.0.95
+# MIRA15 release (models\MIRA15\MIRA15): its scoring path imports these.
+PyYAML==6.0.4
+einops==0.8.2
+# Tests
+pytest==9.2.0
+# The Kinect v2 is reached through the Kinect for Windows SDK 2.0 runtime (Kinect20.dll)
+# with plain ctypes (kinect_sdk.py): no Python package. comtypes, present in the venv,
+# is not used.

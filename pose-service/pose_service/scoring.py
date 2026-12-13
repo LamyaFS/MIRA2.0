@@ -138,14 +138,14 @@ class BoutAnalyzer:
     def __init__(self, buffer: FrameBuffer, settings: ScoringSettings,
                  predictors: Mapping[str, Predict] | None,
                  activity: Callable[[np.ndarray], np.ndarray] | None,
-                 flip_x: bool = False, mira15=None):
+                 flip_x: bool = False, mira15=None, lock: threading.Lock | None = None):
         self.mira15 = mira15
         self.buffer = buffer
         self.settings = settings
         self.predictors = predictors  # None: scoring off (the exercise check still runs)
         self.activity = activity  # filled (T, 12, 3) model-frame sequence -> 5 probabilities
         self.flip_x = flip_x
-        self.lock = threading.Lock()  # one analysis at a time
+        self.lock = lock or threading.Lock()  # one analysis at a time (shared by all slots: one model each)
 
     @property
     def scoring(self) -> bool:

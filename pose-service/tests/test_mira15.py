@@ -1,5 +1,4 @@
 import hashlib
-import itertools
 import json
 import os
 import unittest
@@ -8,10 +7,12 @@ from pathlib import Path
 import numpy as np
 
 from pose_service.config import ConfigError, load_config
-from pose_service.kinect_yolo import CameraSettings, Detections, Intrinsics, KinectYoloSource
+from pose_service.cameras import CameraFrame
+from pose_service.kinect_yolo import CameraSettings, Intrinsics
 from pose_service.mira15 import Lifted, Mira15Scorer, Mira15Settings, checkpoint_digest, verify_checkpoints
 from pose_service.scoring import BoutAnalyzer, FrameBuffer, ScoringSettings
 from pose_service.sources import PoseFrame
+from pose_service.tracking import Tracks, build_observation
 from tests.helpers import temp_dir
 from tests.rep_motion import frames, reps_profile
 
@@ -258,41 +259,35 @@ class PinnedCheckpoints(unittest.TestCase):
 
 
 class CameraLifter(unittest.TestCase):
-    def test_lifter_output_rides_on_the_frame(self):
+    def test_lifter_output_rides_on_the_tracked_person(self):
         xy = np.zeros((17, 2))
         for j in range(5, 17):
             xy[j] = (900 + j, 400 + 20 * j)
-        detections = Detections(np.array([[850.0, 300.0, 1000.0, 800.0]]), xy[None], np.full((1, 17), 0.9))
+        found = Tracks(np.array([7]), np.array([[850.0, 300.0, 1000.0, 800.0]]), xy[None], np.full((1, 17), 0.9))
         depth = np.full((1080, 1920), 2500.0, np.float32)
-
-        class Cam:
-            intrinsics = K
-
-            def read(self):
-                return np.zeros((1080, 1920, 3), np.uint8), depth
-
-            def close(self):
-                pass
-
-        class Det:
-            def detect(self, image):
-                return detections
-
+        frame = CameraFrame(np.zeros((1080, 1920, 3), np.uint8), depth, 0.1, "kinect_v2", K)
         seen = []
 
         def lifter(xy17, conf17, depth_mm, k):
             seen.append((xy17.shape, conf17.shape, depth_mm.shape, k))
             return "lifted"
 
-        ticks = itertools.count()
-        source = KinectYoloSource(CameraSettings(yolo_model="/x.pt", yolo_sha256="0" * 64, image="color"),
-                                  camera_factory=Cam, detector_factory=Det, clock=lambda: next(ticks) * 0.1,
-                                  lifter=lifter)
-        frame = next(iter(source.frames()))
-        self.assertEqual(frame.mira15, "lifted")
+        obs = build_observation(frame, found, CameraSettings(yolo_model="/x.pt", yolo_sha256="0" * 64, image="color"),
+                                lifter)
+        person = obs.people[0]
+        self.assertEqual(person.lifted, "lifted")
         self.assertEqual(seen[0], ((17, 2), (17,), (1080, 1920), K))
-        self.assertEqual(len(frame.joints), 12)
-        self.assertAlmostEqual(frame.joints[5][2], 2.5)
+        self.assertEqual(len(person.joints), 12)
+        self.assertAlmostEqual(person.joints[5][2], 2.5)
+
+    def test_rgb_only_frames_are_never_lifted(self):
+        found = Tracks(np.array([7]), np.array([[0.0, 0.0, 10.0, 10.0]]), np.zeros((1, 17, 2)), np.full((1, 17), 0.9))
+        frame = CameraFrame(np.zeros((720, 1280, 3), np.uint8), None, 0.1, "webcam", None)
+        calls = []
+        obs = build_observation(frame, found, CameraSettings(), lambda *a: calls.append(a))
+        self.assertFalse(obs.depth)
+        self.assertIsNone(obs.people[0].lifted)
+        self.assertEqual(calls, [])
 
 
 BASE = """

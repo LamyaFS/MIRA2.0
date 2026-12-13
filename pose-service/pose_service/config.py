@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from .cameras import kinect_backend
+from .faces import FaceSettings
 from .kinect_yolo import CameraSettings
 from .mira15 import Mira15Settings
 from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
@@ -25,7 +27,9 @@ class Config:
     listen_port: int = 8766
     # Kiosk origins allowed to read predictions (production kiosk, Vite dev server).
     allowed_origins: tuple[str, ...] = field(default=("http://127.0.0.1:8080", "http://127.0.0.1:5173"))
-    source: str = "none"  # none | synthetic | kinect_yolo
+    # Camera at start (POST /v1/camera switches): none | synthetic (development only)
+    # | kinect_v2 | webcam. kinect_yolo is the Jetson's older name for kinect_v2.
+    source: str = "none"
     # 4 s windows: chosen from the KIMORE window evaluation (docs/activity-monitor.md).
     window_seconds: float = 4.0
     stride_seconds: float = 1.0
@@ -34,10 +38,16 @@ class Config:
     # Set when the mirror check reports "x_direction".
     flip_x: bool = False
     mirror_hold_seconds: float = 1.0
-    camera: CameraSettings = field(default_factory=CameraSettings)  # [camera], kinect_yolo only
+    camera: CameraSettings = field(default_factory=CameraSettings)  # [camera], camera sources only
     reps: dict[str, RepRule] = field(default_factory=lambda: dict(DEFAULT_RULES))  # [reps.E1] ... [reps.E5]
     scoring: ScoringSettings = field(default_factory=ScoringSettings)  # [scoring]
     mira15: Mira15Settings = field(default_factory=Mira15Settings)
+    faces: FaceSettings = field(default_factory=FaceSettings)  # [faces]
+
+    @property
+    def camera_source(self) -> str | None:
+        """The contract's camera ID to start with (None: no camera)."""
+        return {"none": None, "kinect_yolo": "kinect_v2"}.get(self.source, self.source)
 
     def validate(self) -> "Config":
         # Loopback only: refuse to start on any other address.
@@ -52,10 +62,12 @@ class Config:
             raise ConfigError("model_sha256 must be 64 lowercase hex characters")
         if not self.model_path:
             raise ConfigError("model_path is required")
-        if self.source not in ("none", "synthetic", "kinect_yolo"):
-            raise ConfigError("source must be none, synthetic or kinect_yolo")
-        if self.source == "kinect_yolo":
+        if self.source not in SOURCES:
+            raise ConfigError(f"source must be one of: {', '.join(SOURCES)}")
+        if self.source in CAMERA_SOURCES:
             validate_camera(self.camera)
+        if self.faces.enabled:
+            validate_faces(self.faces)
         if not (1.0 <= self.window_seconds <= 10.0):
             raise ConfigError("window_seconds must be 1-10")
         if not (0.25 <= self.stride_seconds <= self.window_seconds):
@@ -83,9 +95,16 @@ class Config:
             validate_mira15(self.mira15)
             if self.scoring.enabled:
                 raise ConfigError("[mira15] and [scoring] cannot both be enabled")
-            if self.source == "kinect_yolo" and self.camera.image != "color":
+            # libfreenect2 can give the colour image MIRA15 was set up with; the Kinect SDK
+            # camera gives the registered 512x424 image only (docs/mira2/pose-service.md).
+            if self.source in ("kinect_yolo", "kinect_v2") and kinect_backend(self.camera) == "freenect2" \
+                    and self.camera.image != "color":
                 raise ConfigError("[mira15] needs [camera] image = color")
         return self
+
+
+SOURCES = ("none", "synthetic", "kinect_yolo", "kinect_v2", "webcam")
+CAMERA_SOURCES = ("kinect_yolo", "kinect_v2", "webcam")
 
 
 def _absolute(path: str) -> bool:
@@ -138,10 +157,31 @@ def validate_camera(c: CameraSettings) -> None:
         raise ConfigError("[camera] packet_pipeline must be auto, cuda, opengl or cpu")
     if c.image not in ("registered", "color"):
         raise ConfigError("[camera] image must be registered or color")
+    if c.kinect_backend not in ("auto", "sdk", "freenect2"):
+        raise ConfigError("[camera] kinect_backend must be auto, sdk or freenect2")
+    if not (0 <= c.webcam_index <= 9):
+        raise ConfigError("[camera] webcam_index must be 0-9")
+    if not (160 <= c.webcam_width <= 3840 and 120 <= c.webcam_height <= 2160):
+        raise ConfigError("[camera] webcam_width/webcam_height out of range")
 
 
-def _camera(parser: configparser.ConfigParser) -> CameraSettings:
-    d = CameraSettings()
+def validate_faces(f: FaceSettings) -> None:
+    for name in ("detector", "recognizer"):
+        if not _absolute(getattr(f, f"{name}_model")):
+            raise ConfigError(f"[faces] {name}_model must be an absolute path")
+        if not re.fullmatch(r"[0-9a-f]{64}", getattr(f, f"{name}_sha256")):
+            raise ConfigError(f"[faces] {name}_sha256 must be 64 lowercase hex characters")
+    if not (0.0 < f.match_threshold < 1.0 and 0.0 <= f.match_margin < 1.0 and 0.5 <= f.detect_score < 1.0):
+        raise ConfigError("[faces] match_threshold, match_margin or detect_score out of range")
+    if not (16 <= f.min_face_px <= f.enroll_min_face_px <= 512):
+        raise ConfigError("[faces] need 16 <= min_face_px <= enroll_min_face_px <= 512")
+    if not (1 <= f.enroll_samples <= 20 and 2.0 <= f.enroll_seconds <= 15.0):
+        raise ConfigError("[faces] enroll_samples must be 1-20 and enroll_seconds 2-15")
+
+
+def _camera(parser: configparser.ConfigParser, source: str) -> CameraSettings:
+    # kinect_yolo is the Jetson's libfreenect2 camera by name.
+    d = CameraSettings(kinect_backend="freenect2" if source.strip() == "kinect_yolo" else "auto")
     if not parser.has_section("camera"):
         return d
     c = parser["camera"]
@@ -160,6 +200,38 @@ def _camera(parser: configparser.ConfigParser) -> CameraSettings:
         image=c.get("image", d.image).strip(),
         unmirror=c.getboolean("unmirror", fallback=d.unmirror),
         preview_port=int(c.get("preview_port", d.preview_port)),
+        kinect_backend=c.get("kinect_backend", d.kinect_backend).strip(),
+        webcam_index=int(c.get("webcam_index", d.webcam_index)),
+        webcam_width=int(c.get("webcam_width", d.webcam_width)),
+        webcam_height=int(c.get("webcam_height", d.webcam_height)),
+    )
+
+
+def _faces(parser: configparser.ConfigParser) -> FaceSettings:
+    """[faces]: off unless enabled = true; model files with pinned SHA-256 and the thresholds."""
+    d = FaceSettings()
+    if not parser.has_section("faces"):
+        return d
+    sec = parser["faces"]
+    keys = {"enabled", "detector_model", "detector_sha256", "recognizer_model", "recognizer_sha256",
+            "match_threshold", "match_margin", "detect_score", "min_face_px", "enroll_min_face_px",
+            "enroll_samples", "enroll_seconds"}
+    unknown = set(sec) - keys
+    if unknown:
+        raise ConfigError(f"[faces] unknown keys: {', '.join(sorted(unknown))}")
+    return FaceSettings(
+        enabled=sec.getboolean("enabled", fallback=False),
+        detector_model=sec.get("detector_model", d.detector_model).strip(),
+        detector_sha256=sec.get("detector_sha256", d.detector_sha256).strip().lower(),
+        recognizer_model=sec.get("recognizer_model", d.recognizer_model).strip(),
+        recognizer_sha256=sec.get("recognizer_sha256", d.recognizer_sha256).strip().lower(),
+        match_threshold=float(sec.get("match_threshold", d.match_threshold)),
+        match_margin=float(sec.get("match_margin", d.match_margin)),
+        detect_score=float(sec.get("detect_score", d.detect_score)),
+        min_face_px=int(sec.get("min_face_px", d.min_face_px)),
+        enroll_min_face_px=int(sec.get("enroll_min_face_px", d.enroll_min_face_px)),
+        enroll_samples=int(sec.get("enroll_samples", d.enroll_samples)),
+        enroll_seconds=float(sec.get("enroll_seconds", d.enroll_seconds)),
     )
 
 
@@ -273,10 +345,11 @@ def load_config(path: str) -> Config:
             min_joint_fraction=float(section.get("min_joint_fraction", d.min_joint_fraction)),
             flip_x=parser.getboolean("service", "flip_x", fallback=d.flip_x) if parser.has_section("service") else d.flip_x,
             mirror_hold_seconds=float(section.get("mirror_hold_seconds", d.mirror_hold_seconds)),
-            camera=_camera(parser),
+            camera=_camera(parser, section.get("source", d.source)),
             reps=_reps(parser),
             scoring=_scoring(parser),
             mira15=_mira15(parser),
+            faces=_faces(parser),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

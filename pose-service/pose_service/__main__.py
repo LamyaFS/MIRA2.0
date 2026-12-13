@@ -1,7 +1,9 @@
 """Command line:
 
-  check  --config <file>   verify the model file (hash, safe load, strict keys) and exit
-  serve  --config <file>   start the local prediction feed on 127.0.0.1
+  check  --config <file>   verify the model files (hashes, safe load) and the MIRA15 scorer, then exit
+  serve  --config <file>   start the local feed and control API on 127.0.0.1
+
+  python -m pose_service serve --config config.ini     (or: python -I -B run.py serve ...)
 """
 
 from __future__ import annotations
@@ -10,21 +12,59 @@ import argparse
 import logging
 import sys
 import threading
+from pathlib import Path
 
-from .config import ConfigError, load_config
+from .api import Control
+from .cameras import CameraError, open_camera, probe
+from .config import ConfigError, load_config, validate_camera
+from .faces import FaceEngine, FaceRunner
 from .feed import Predictor
-from .kinect_yolo import KinectYoloSource
-from .mira15 import Mira15Scorer
+from .identity import IdentityManager
+from .mira15 import Mira15Scorer, verify_checkpoints
 from .mirror import MirrorCheck
-from .reps import RepCounters
-from .scoring import BoutAnalyzer, FrameBuffer, activity_probabilities, load_scoring_models
 from .model import ModelError, load_model
+from .scoring import activity_probabilities, load_scoring_models
 from .server import FeedServer, LatestMessage
-from .service import Pipeline
-from .sources import NullSource, PoseSource, SyntheticSource
+from .service import CameraService, LegacyFeed
+from .slots import SlotHub, make_context_factory
+from .sources import SyntheticSource
+from .tracking import TrackedCameraSource, UltralyticsTracker
 from .window import WindowBuffer
 
 log = logging.getLogger("mira.pose")
+
+
+def load_mira15(settings) -> tuple[Mira15Scorer | None, str | None]:
+    """The MIRA15 scorer, or why scoring is unavailable. Missing or changed files never
+    stop the service and are never loaded: the pins are checked before any checkpoint
+    (pickle) is opened, and nothing falls back to the KIMORE models."""
+    if not settings.enabled:
+        return None, "disabled"
+    root = Path(settings.root)
+    if not (root / "integration" / "mira_scoring_api.py").is_file() or \
+            not all(list((root / run).glob("ex*/best.pt")) for run in settings.run_dirs):
+        log.warning("MIRA15 release not found under %s: scoring unavailable (docs/mira2/pose-service.md)", root)
+        return None, "mira15_missing"
+    try:
+        verify_checkpoints(root, settings.run_dirs, settings.checkpoint_sha256sums)
+    except RuntimeError as error:
+        log.warning("MIRA15 checkpoints refused, scoring unavailable: %s", error)
+        return None, "mira15_pin_mismatch"
+    try:
+        return Mira15Scorer(settings), None
+    except Exception as error:  # noqa: BLE001 - e.g. the release's dependencies are not installed
+        log.warning("MIRA15 scorer could not load, scoring unavailable: %s", error)
+        return None, "mira15_load_failed"
+
+
+def load_faces(settings) -> FaceEngine | None:
+    if not settings.enabled:
+        return None
+    try:
+        return FaceEngine(settings)
+    except Exception as error:  # noqa: BLE001 - missing or changed model: face ID off, supervised assignment only
+        log.warning("face recognition unavailable: %s", error)
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,78 +78,90 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config(args.config)
         model = load_model(config.model_path, config.model_sha256)
         predictors = load_scoring_models(config.scoring) if config.scoring.enabled else None
-        mira15 = Mira15Scorer(config.mira15) if config.mira15.enabled else None
+        # The tracker's pinned YOLO file is checked at start when a camera starts with the service.
+        tracker = UltralyticsTracker(config.camera) if config.camera_source in ("kinect_v2", "webcam") else None
     except (ConfigError, ModelError, RuntimeError) as error:
         print(f"refusing to start: {error}", file=sys.stderr)
         return 2
+    mira15, scoring_reason = load_mira15(config.mira15)
+    if predictors:
+        scoring_reason = None
     print(f"model OK (sha256 {model.sha256[:12]}...)")
     if mira15 is not None:
         print(f"MIRA15 scorer OK ({len(config.mira15.run_dirs)} models, sha256 {mira15.digest[:12]}...)")
+    elif predictors:
+        print("KIMORE scoring models OK (E1-E5, pinned SHA-256)")
     else:
-        print("scoring models OK (E1-E5, pinned SHA-256)" if predictors else "scoring off")
+        print(f"scoring unavailable ({scoring_reason})")
     if args.command == "check":
-        return 0
+        return 1 if config.mira15.enabled and mira15 is None else 0
 
     preview = None
-    if config.source == "kinect_yolo" and config.camera.preview_port:
+    if config.camera.preview_port:
         from .preview import Preview, PreviewServer  # noqa: PLC0415
 
         preview = Preview()
         preview_server = PreviewServer(preview, config.camera.preview_port)
         threading.Thread(target=preview_server.serve_forever, name="camera-preview", daemon=True).start()
         log.info("camera preview on 127.0.0.1:%d (open it through an SSH tunnel)", config.camera.preview_port)
-    source = make_source(config, mira15, preview)
-    latest = LatestMessage()
-    buffer = WindowBuffer(config.window_seconds, config.stride_seconds, config.min_frames, config.min_joint_fraction)
-    mirror = MirrorCheck(flip_x=config.flip_x, hold_seconds=config.mirror_hold_seconds)
-    failure: list[str] = []
-    server: FeedServer | None = None
 
-    def on_error(reason: str) -> None:
-        # Stop serving (exit code 1) so systemd restarts the service; never a silent stale feed.
-        failure.append(reason)
-        if server is not None:
-            threading.Thread(target=server.shutdown, daemon=True).start()
+    trackers = [tracker]
+
+    def open_source(source: str):
+        if source == "synthetic":
+            log.warning("SYNTHETIC source: predictions are meaningless (development only)")
+            return SyntheticSource()
+        if trackers[0] is None:  # no camera at start: load the pinned YOLO file now
+            try:
+                validate_camera(config.camera)
+                trackers[0] = UltralyticsTracker(config.camera)
+            except (ConfigError, RuntimeError) as error:
+                raise CameraError("tracker_unavailable", str(error)) from error
+        camera = open_camera(source, config.camera)
+        return TrackedCameraSource(camera, trackers[0], config.camera,
+                                   lifter=mira15.lift if mira15 is not None else None, preview=preview)
+
+    activity = activity_probabilities(model)
+    analysis_lock = threading.Lock()
+    make_context = make_context_factory(config.reps, config.flip_x, config.scoring, predictors, activity, mira15,
+                                        analysis_lock)
+    latest = LatestMessage()
+    mirror = MirrorCheck(flip_x=config.flip_x, hold_seconds=config.mirror_hold_seconds)
+    legacy = LegacyFeed(WindowBuffer(config.window_seconds, config.stride_seconds, config.min_frames,
+                                     config.min_joint_fraction),
+                        Predictor(model, config.window_seconds, config.flip_x), latest, mirror)
+    identity = IdentityManager(config.faces.match_threshold, config.faces.match_margin)
+    hub = SlotHub(make_context, identity, legacy, activity, config.flip_x)
+    face_engine = load_faces(config.faces)
+    faces = FaceRunner(face_engine, config.faces, hub, config.camera.keypoint_conf) if face_engine else None
+    cameras = CameraService(hub, open_source, lambda source: probe(source, config.camera), faces,
+                            webcam_index=config.camera.webcam_index, scoring=mira15 is not None or bool(predictors))
+    control = Control(cameras, hub, faces, analysis_lock)
 
     def health() -> dict:
-        stats = getattr(source, "stats", {})
-        return {"ok": not failure, "modelSha256": model.sha256, "source": source.name,
+        view = cameras.cameras()
+        stats = cameras.stats()
+        return {"ok": view["state"] != "failed", "modelSha256": model.sha256, "source": view["active"] or "none",
+                "camera": view["active"], "cameraState": view["state"], "cameraError": view["error"],
                 "mirrorCheck": mirror.state, "mirrorReason": mirror.reason,
                 "fps": stats.get("fps"), "inferMs": stats.get("inferMs"),
-                "scoring": analyzer.scoring, "exerciseCheck": True,
+                "scoring": cameras.scoring, "scoringReason": scoring_reason, "exerciseCheck": True,
+                "faceId": face_engine is not None,
                 # Service time of the newest frame (seconds): the kiosk maps bout start/end with it.
-                "frameTime": frames.latest_time()}
+                "frameTime": hub.latest_t}
 
-    reps = RepCounters(config.reps, flip_x=config.flip_x)
-    # Always on: the exercise check per bout needs only the activity model; the
-    # scoring models are optional ([scoring] enabled).
-    frames = FrameBuffer()
-    analyzer = BoutAnalyzer(frames, config.scoring, predictors, activity_probabilities(model), flip_x=config.flip_x,
-                            mira15=mira15)
-    server = FeedServer(config, latest, health, analyzer=analyzer)
-    pipeline = Pipeline(source, buffer, Predictor(model, config.window_seconds, config.flip_x), latest, mirror,
-                        on_error, reps, frames)
-    pipeline.start()
-    log.info("prediction feed on %s:%d (source %s)", config.listen_host, config.listen_port, source.name)
+    server = FeedServer(config, latest, health, control=control)
+    cameras.select(config.camera_source)
+    cameras.probe_others()
+    log.info("feed and control API on %s:%d (camera %s)", config.listen_host, config.listen_port,
+             config.camera_source or "none")
     log.warning(mirror.describe())  # the kiosk ignores predictions until this passes
     try:
         server.serve_forever()
     finally:
-        pipeline.stop()
+        cameras.shutdown()
         server.server_close()
-    if failure:
-        print(f"stopped: {failure[0]}", file=sys.stderr)
-        return 1
     return 0
-
-
-def make_source(config, mira15=None, preview=None) -> PoseSource:
-    if config.source == "synthetic":
-        log.warning("SYNTHETIC source: predictions are meaningless (development only)")
-        return SyntheticSource()
-    if config.source == "kinect_yolo":
-        return KinectYoloSource(config.camera, lifter=mira15.lift if mira15 is not None else None, preview=preview)
-    return NullSource()
 
 
 if __name__ == "__main__":

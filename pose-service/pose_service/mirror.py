@@ -13,7 +13,7 @@ raises their RIGHT arm and holds it.
   * failed  - the LEFT-labelled wrist rises instead ("labels_swapped": the
               image is mirrored), or X points the wrong way ("x_direction":
               set flip_x = true in the config).
-Retry by restarting the service.
+Retry by restarting the service; a camera switch also starts it again.
 """
 
 from __future__ import annotations
@@ -61,6 +61,10 @@ class MirrorCheck:
                 self.state, self.reason = "passed", None
             else:
                 self.state, self.reason = "failed", "x_direction"
+
+    def reset(self) -> None:
+        self.state, self.reason = "pending", None
+        self._right_since = self._left_since = None
 
     def describe(self) -> str:
         if self.state == "passed":

@@ -1,26 +1,28 @@
-"""Where pose frames come from. The camera adapter (Kinect v2 colour + depth ->
-YOLO11-pose -> 3D, e.g. kinect_yolo_pose.py) is NOT part of this package yet;
-it only has to implement PoseSource.
+"""What the pipeline consumes.
 
-Contract for every source:
+PoseFrame: one person's joints at one instant (rolling window, rep counters,
+bout analysis, mirror check). Contract:
   * t        monotonic seconds (any origin), increasing
-  * persons  how many people the detector saw in this frame
-  * joints   {yolo_index: (x, y, z)} for the patient (the one tracked person):
-             camera space in metres, Y pointing DOWN as the camera gives it.
-             Only keypoints the detector trusts are included; missing ones are
-             filled over time later. Indices are COCO: 5..16 are used.
+  * persons  how many people are in this stream's frame (1 = the slot's person)
+  * joints   {yolo_index: (x, y, z)}: camera space in metres, Y pointing DOWN as
+             the camera gives it. Only keypoints the detector trusts are included;
+             missing ones are filled over time later. Indices are COCO: 5..16 are used.
   * Left/right are the PERSON's left/right (COCO convention). Mirror check:
     raising the RIGHT arm must move keypoint 10, which becomes R_WRIST (index 5).
-Sources must never store or send frames anywhere.
+
+Observation: everything the tracker saw in one camera frame (all tracked people),
+before people are routed to slots. Images in an Observation are references to the
+current frame only; nothing keeps them. Sources never store or send frames.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from collections.abc import Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol
+
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -31,24 +33,32 @@ class PoseFrame:
     mira15: object | None = None
 
 
-class PoseSource(Protocol):
-    name: str
+@dataclass(frozen=True)
+class TrackedPerson:
+    """One tracked person in one frame. `joints` are metric 3D (depth cameras) or,
+    for RGB-only cameras, image pixels as (u, v, 0.0) for the 2D rep signals only.
+    `visible`: COCO 5..16 with keypoint confidence >= threshold and (depth cameras)
+    a valid depth."""
 
-    def frames(self) -> Iterator[PoseFrame]:
-        """Yield frames as they arrive (blocking). Stop iterating to end the stream."""
-        ...
+    track_id: int
+    box: np.ndarray  # x1, y1, x2, y2 (image pixels)
+    keypoints: np.ndarray  # (17, 2) image pixels
+    conf: np.ndarray  # (17,)
+    joints: dict[int, tuple[float, float, float]]
+    visible: frozenset[int]
+    lifted: object | None = None  # MIRA15 lift (depth cameras with the scorer only)
 
 
-class NullSource:
-    """No camera: produces nothing (the service only answers /v1/health)."""
-
-    name = "none"
-
-    def frames(self) -> Iterator[PoseFrame]:
-        while True:
-            time.sleep(3600)
-            if False:  # pragma: no cover - makes this a generator
-                yield PoseFrame(0.0, 0)
+@dataclass(frozen=True)
+class Observation:
+    t: float
+    source: str  # kinect_v2 | webcam | synthetic
+    depth: bool  # metric 3D joints available
+    persons: int  # people the tracker reported in this frame
+    people: tuple[TrackedPerson, ...] = ()
+    image_size: tuple[int, int] = (512, 424)  # width, height
+    face_image: np.ndarray | None = None  # BGR, for face recognition (this frame only)
+    to_face_px: Callable[[np.ndarray], np.ndarray] | None = None  # image px (N, 2) -> face_image px, NaN if unknown
 
 
 # A standing person facing the camera (metres, Y DOWN), with X following
@@ -82,19 +92,24 @@ def synthetic_frame(t: float, *, arm_lift: float = 0.0, persons: int = 1, missin
 
 
 class SyntheticSource:
-    """Development only: a figure slowly lifting its arms at ~30 fps. Its
-    predictions mean nothing; it only exercises the pipeline end to end."""
+    """Development only: one figure slowly lifting its arms at ~30 fps, already
+    tracked (track 1, metric joints). Its predictions mean nothing; it only
+    exercises the pipeline end to end."""
 
-    name = "synthetic"
+    source = "synthetic"
 
     def __init__(self, fps: float = 30.0, period_s: float = 4.0):
         self.fps = fps
         self.period_s = period_s
+        self._start = time.monotonic()
 
-    def frames(self) -> Iterator[PoseFrame]:
-        start = time.monotonic()
-        while True:
-            t = time.monotonic() - start
-            lift = 0.5 - 0.5 * math.cos(2 * math.pi * t / self.period_s)
-            yield synthetic_frame(t, arm_lift=lift)
-            time.sleep(1.0 / self.fps)
+    def read(self) -> Observation:
+        time.sleep(1.0 / self.fps)
+        t = time.monotonic() - self._start
+        frame = synthetic_frame(t, arm_lift=0.5 - 0.5 * math.cos(2 * math.pi * t / self.period_s))
+        person = TrackedPerson(1, np.array([200.0, 60.0, 320.0, 400.0]), np.zeros((17, 2)), np.ones(17),
+                               dict(frame.joints), frozenset(frame.joints))
+        return Observation(t, self.source, True, 1, (person,))
+
+    def close(self) -> None:
+        return None

@@ -5,9 +5,15 @@ with the KIMORE ST-GCN model, and publishes them on a local, read-only feed
 (`127.0.0.1:8766`) for the kiosk's wrong-exercise reminder. Contract and open
 risks: [`docs/activity-monitor.md`](../docs/activity-monitor.md).
 
-Sources (`source` in `config.ini`): `none`, `synthetic` (development only) and
-`kinect_yolo` (Jetson: Kinect v2 via libfreenect2 + YOLO11-pose + depth,
-`pose_service/kinect_yolo.py`). Images and depth maps exist only in memory for the
+**MIRA 2.0** (multi-person slots, camera switching, face identity, set verification,
+Windows Kinect SDK and webcam): [`docs/mira2/pose-service.md`](../docs/mira2/pose-service.md);
+Windows: `requirements-windows.txt`, `config.windows.example.ini`,
+`python -m pose_service serve --config config.windows.example.ini`.
+
+Sources (`source` in `config.ini`): `none`, `synthetic` (development only),
+`kinect_v2` / `webcam` (switchable with `POST /v1/camera`) and `kinect_yolo` (the
+Jetson's name for `kinect_v2` via libfreenect2). People are tracked with ByteTrack
+(`pose_service/tracking.py`). Images and depth maps exist only in memory for the
 current frame; nothing is stored, and no coordinates, images or video leave the
 service.
 

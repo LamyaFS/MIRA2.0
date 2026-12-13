@@ -24,12 +24,15 @@ class Predictor:
         self.flip_x = flip_x
         self.seq = 0
 
-    def message(self, window: Window, mirror_check: str = "pending", now_ms: int | None = None) -> dict:
+    def message(self, window: Window, mirror_check: str = "pending", now_ms: int | None = None,
+                recognition: bool = True) -> dict:
+        """recognition=False (RGB-only camera): the window's 2D joints never reach the
+        model; probs stay None."""
         self.seq += 1
         probs: list[float] | None = None
         motion = 0.0
         visible = window.visible
-        if visible:
+        if visible and recognition:
             try:
                 sequence = fill_gaps(frames_to_sequence([f.joints for f in window.frames], self.flip_x))
                 probs = [round(float(p), 6) for p in self.model.probabilities(to_model_input(sequence))[0]]
