@@ -152,10 +152,10 @@ select is((select count(*) from public.assignments
 select is(public.create_prescription('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000d1',
             pg_temp.ex('E3'), 2, 5, 'Daily', null) ->> 'ok', 'true', 'create E3');
 select is(public.deactivate_prescription('00000000-0000-4000-8000-0000000000a1',
-            (select id from public.assignments where exercise_id = pg_temp.ex('E3') and is_active)) ->> 'ok',
+            (select id from public.assignments where therapist_id = '00000000-0000-4000-8000-0000000000c1' and exercise_id = pg_temp.ex('E3') and is_active)) ->> 'ok',
   'true', 'owner deactivates their prescription');
 select is(public.deactivate_prescription('00000000-0000-4000-8000-0000000000a1',
-            (select id from public.assignments where exercise_id = pg_temp.ex('E3'))) ->> 'code',
+            (select id from public.assignments where therapist_id = '00000000-0000-4000-8000-0000000000c1' and exercise_id = pg_temp.ex('E3'))) ->> 'code',
   'already_inactive', 'inactive prescription cannot be deactivated (or reactivated) again');
 
 -- A: E5, then retire exercise E5 (its assignment must be ignored by sessions).

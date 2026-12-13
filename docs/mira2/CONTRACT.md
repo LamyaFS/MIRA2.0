@@ -28,12 +28,21 @@ browser Origin must be an allowed kiosk origin, no query strings. New: `POST`
 is allowed **only** for the routes marked POST, JSON body ≤ 64 KiB,
 `Content-Type: application/json`.
 
+### Health
+
+`GET /v1/health` (header `X-MIRA-Agent: 1`, else 403) →
+`{ok, source, camera, cameraState, cameraError, mirrorCheck, mirrorReason, fps,
+inferMs, frameTime, modelSha256, exerciseCheck, scoring, scoringReason, faceId}`.
+`scoring` / `exerciseCheck` / `faceId` mean "model loaded and hash-checked", not
+"applied to this camera": what the active camera supports is
+`/v1/cameras` → `capabilities` (webcam: `scoring:false`).
+
 ### Cameras
 
 `GET /v1/cameras`
 ```json
 {"v":1,"active":"kinect_v2"|"webcam"|null,"state":"stopped"|"starting"|"running"|"failed",
- "error":null|"kinect_not_found"|"webcam_not_found"|"...",
+ "error":null|"kinect_not_found"|"kinect_no_frames"|"webcam_not_found"|"webcam_read_failed"|"tracker_unavailable"|"...",
  "sources":[{"id":"kinect_v2","available":true,"depth":true,"label":"Kinect v2 — RGB and depth"},
             {"id":"webcam","available":true,"depth":false,"label":"Laptop camera — RGB only","index":0}],
  "capabilities":{"depth":true,"exerciseRecognition":true,"scoring":true,
@@ -70,8 +79,10 @@ logged. `{"participants":[]}` clears everything (end of session).
            "visibility":{"L_SHOULDER":true,...12 keys}|null,
            "visibleAll":true,"readyForSeconds":2.4,
            "setActive":false,
-           "reps":{"E1":3,...},"repsEpoch":"..."}]}
+           "reps":{"E1":3,"E3":null,...},"repsEpoch":"..."}]}
 ```
+A rep count is `null` when the active camera cannot count that exercise
+(webcam: E3/E4); the dashboard skips `null` entries.
 `visibility` is smoothed over ~0.5 s. A joint is visible when its keypoint
 confidence ≥ the configured threshold **and** (Kinect) it has a valid depth.
 Only booleans and counts leave the service: no coordinates, depth, images or
@@ -165,8 +176,8 @@ All use the existing `_shared` auth, JSON and logging helpers.
 |---|---|---|
 | `group-session` (new) | therapist | `create {name, patient_ids[2..3], scheduled_for, exercises[]}`, `list`, `get {id}`, `cancel {id}`, `set_absent {id, patient_id}` |
 | `group-session` | patient | `list_mine` (today's/upcoming, own membership only) |
-| `robot-lobby` (new) | robot | `open` → `{qr:"MIRA-LOBBY:<token>", expires_in_seconds}`, `state` → lobby + slots + linked/expected counts, `start` (closes joining, marks sessions active), `close` |
-| `robot-lobby` | patient | `preview {qr}` → options `{individual: bool, groups:[{id,name}]}`, `join {qr, kind, group_session_id?}` |
+| `robot-lobby` (new) | robot | `open {kind?}` → `{qr:"MIRA-LOBBY:<token>", expires_in_seconds, expires_at, lobby_id, status, created}` (one new code per robot per 20 s, else `rate_limited`); `state` → `{device_name, lobby: null \| {status, kind, group, slots[], linked_count, expected_count, plan[]}}`; `start` (closes joining, marks the joined sessions active; **idempotent**: once started it returns the same sessions with `already:true`, which the dashboard uses to resume a group after a reload); `close` |
+| `robot-lobby` | patient | `preview {qr}` → `{device_name, individual, groups:[{id,name,joined}], already_joined, lobby_status}`; `join {qr, kind, group_session_id?}` → `{kind, slot, session_id, group_session_id?, group_name?, lobby_status, linked_count, expected_count, already}` (idempotent); `my_lobby` → `{lobby: null \| {slot, session_id, group_name, lobby_status, linked_count, expected_count}}` |
 | `face-enrollment` (new) | therapist | `consent {patient_id}`, `status {patient_id}`, `withdraw {patient_id}` (wipes ciphertext) |
 | `face-enrollment` | robot | `store {patient_id, embedding, quality, model_version}` (patient must be a current participant with consent), `participants` → embeddings of the current lobby/session participants only |
 | `face-enrollment` | patient | `status`, `withdraw` (own) |
@@ -177,9 +188,27 @@ All use the existing `_shared` auth, JSON and logging helpers.
 Individual standalone sessions keep the existing robot-link QR and
 `start_linked_session` unchanged.
 
+`get_my_active_kiosk_session` now also returns `group_session_id`: a dashboard
+that finds an active member session of a group resumes the group (never runs it
+as an individual session).
+
+Refusals are `{error, code}` with a safe message. Codes used by the MIRA2
+functions: `invalid_request`, `invalid_qr`, `rate_limited`, `token_collision`,
+`no_lobby`, `lobby_full`, `lobby_started`, `group_not_available`,
+`member_absent`, `no_participants`, `robot_busy`, `session_open`,
+`session_not_active`, `session_not_available`, `already_completed_today`,
+`no_assignments`, `not_kiosk`, `not_therapist`, `not_participant`, `not_linked`,
+`no_device`, `device_inactive`, `no_consent`, `exercise_not_found`,
+`exercise_not_active`, `attempt_required`, `attempt_in_progress`,
+`attempt_not_found`, `too_many_attempts`, `invalid_outcome`, `invalid_score`,
+`set_already_scored`, `set_already_completed`, `invalid_location`,
+`request_not_found`, `request_closed`, `not_simulated`.
+
 ## 5. Feature flags (dashboard `.env`)
 
 `VITE_MIRA_JOINT_VISIBILITY_ENABLED`, `VITE_MIRA_SET_VERIFICATION_ENABLED`,
 `VITE_MIRA_GROUP_SESSIONS_ENABLED`, `VITE_MIRA_FACE_ID_ENABLED`,
-`VITE_MIRA_CAMERA_SELECTION_ENABLED`. All `true` in `.env.mira2-demo.example`;
-unset = MIRA behaviour.
+`VITE_MIRA_CAMERA_SELECTION_ENABLED`, `VITE_MIRA_NAVIGATION_ENABLED` (Navigation
+mode; simulation only). All `true` in `.env.mira2-demo.example`; unset = MIRA
+behaviour. `VITE_MIRA_VERIFY_MAX_RETRIES` (optional, 0–3, default 1) caps repeat
+attempts of one set after a failed verification.

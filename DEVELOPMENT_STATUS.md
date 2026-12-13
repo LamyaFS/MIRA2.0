@@ -24,7 +24,7 @@ Resume point for development. Keep it short and current.
 | `yolo11s-pose.pt` | `1060bda4a2701206` | Ultralytics release v8.3.0 | **identical to the Jetson's pinned file** |
 | `face/face_detection_yunet_2023mar.onnx` | `8f2383e4dd3cfbb4` | opencv_zoo | new |
 | `face/face_recognition_sface_2021dec.onnx` | `0ba9fbfa01b5270c` | opencv_zoo | new |
-| MIRA15 release | 15 checkpoints, all match the Jetson pins exactly | copied by the user to `models/MIRA15/MIRA15` (release root) | **validated 2026-12-13**: imports on Windows (needs `pyyaml`, `einops`); synthetic smoke test runs on CUDA and CPU (3 models, load ~6–7 s, ~0.25 s per bout on GPU after warm-up, ~0.8 s CPU). Enabling in the pose service config. |
+| MIRA15 release | 15 checkpoints, all match the Jetson pins exactly | copied by the user to `models/MIRA15/MIRA15` (release root) | **validated 2026-12-13**: imports on Windows (needs `pyyaml`, `einops`); synthetic smoke test runs on CUDA and CPU (3 models, load ~6–7 s, ~0.25 s per bout on GPU after warm-up, ~0.8 s CPU; synthetic input, not an accuracy result). **Enabled** in `pose-service/config.ini`; `check` → `MIRA15 scorer OK`. Applied only with the Kinect (webcam: `scoring:false`). |
 
 MIRA15 facts (from its `docs/MODEL_CARD.md`): Transformer scorer — CurveNet point
 encoder + axial transformer (6 layers) + temporal transformer (3 layers), ~4.9 M
@@ -59,20 +59,47 @@ loading is mandatory.
 | Stream | Owns | Status |
 |---|---|---|
 | Pose service | `pose-service/**` | built (23e01ec): 151 passed / 4 skipped (111 before); 155/155 with real models (ST-GCN, KIMORE, MIRA15). `check` with MIRA15 OK. Live: webcam capture + GPU YOLO/ByteTrack ~31 ms/frame; laptop webcam only 7.3 fps; Kinect path not run (no Kinect connected) |
-| Database + Edge Functions | `supabase/**`, `scripts/seed*` | in progress |
-| Dashboard | `kiosk/**` | built (6d95598): 260/260 tests (185 before), typecheck, lint, build clean; mock-only so far. Open: group resume after reload, no stall check in group mode, reply shapes to reconcile with the database stream |
-| Mobile | `mobile/**` | built: 71/71 node tests, typecheck clean, Android bundle builds; not yet run against the local backend or a device |
+| Database + Edge Functions | `supabase/**`, `scripts/seed*` | built (f3bea09): 7 migrations, 4 new functions + `kiosk-session` extended, local demo seed |
+| Dashboard | `kiosk/**` | built (6d95598): 260/260 tests (185 before), typecheck, lint, build clean; run live against the local stack (see Integration). Group resume after reload added (7d37446). Open: no stall check in group mode |
+| Mobile | `mobile/**` | built: 71/71 node tests, typecheck clean, Android bundle builds; `mobile/.env` points at the laptop LAN IP; not yet run on a phone |
 
-## Test results (per stream, before integration)
+## Test results (after integration, re-run by the main session 2026-12-13 evening)
 
 | Area | Command | Result |
 |---|---|---|
-| Pose service | `pose-service\.venv\Scripts\python -m pytest -q` | 151 passed, 4 skipped (re-run by main session) |
-| Dashboard | `node --test --experimental-strip-types` over `kiosk/src/**/*.test.ts`; `npm run typecheck`, `lint`, `build` | 260/260; clean |
-| Mobile | `node --test` over `mobile/src/**/*.test.ts`; `npm run typecheck` | 71/71; clean |
-| Database | pgTAP + function tests | pending |
+| Pose service | `pose-service\.venv\Scripts\python -m pytest -q` | 151 passed, 4 skipped (real-model tests: 155/155 per the stream, with `MIRA15_ROOT`) |
+| Dashboard | `node --test` over `kiosk/src/**/*.test.ts`; `npx tsc -b`; `npx oxlint` | 261/261; clean |
+| Mobile | `node --test` over `mobile/src/**/*.test.ts`; `npx tsc --noEmit` | 71/71; clean |
+| Database | `npx supabase test db` (pgTAP) | 658/658 (14 files; 471 at baseline) |
+| Edge Functions | `node --test supabase/functions/*/*.test.ts supabase/functions/_shared/*.test.ts` | 56/56 |
+| Edge Functions (integration) | `node --test supabase/tests/functions/*.integration.test.mjs` | 33/33 **per the database stream; not re-run** (writes to the local DB) |
+
+pgTAP note: `prescriptions_sessions.test.sql` (baseline test) assumed an empty
+database and failed on the seeded demo stack (unscoped E3 lookup); the two
+lookups are now scoped to the test's own therapist.
 
 ## Integration notes
+
+Live end-to-end run (2026-12-13, laptop webcam, local stack, Playwright as the
+robot, real `robot-lobby` calls as patients):
+
+* Verified: kiosk sign-in; MIRA2 home (Standalone / Navigation, camera card:
+  Kinect "Not found", Laptop "Running"); group lobby QR; A then B joined
+  "Morning pair" (slots A, B, lobby full); C refused (`group_not_available`);
+  A re-joining idempotent; "2 of 2 connected"; Continue → identification;
+  dashboard reload resumes the group at identification; staff confirmation with
+  nobody in view refused correctly ("could not find a person").
+* Not yet run (needs a person in front of the camera / a phone): face
+  enrollment and recognition, supervised assignment with a person, exercise
+  sets, set attempts + finalize, therapist/patient app on a phone, navigation
+  simulation from the app.
+* Fixed during integration (7d37446): local email sign-in was disabled by the
+  CLI (`[auth.email] enable_signup`); lobby `rate_limited` under React
+  StrictMode; participants parser rejected webcam `null` rep counts ("Camera not
+  available"); a group member session shown as an individual session after a
+  reload.
+* Laptop has no Jetson network agent (port 8765): the admin PIN dialog cannot
+  check a PIN; `npm run dev` offers "Development: continue without PIN".
 
 * Pose ↔ dashboard: `/v1/verify` body and attempt keys (UUID) match the pose
   validator; new camera error codes (`kinect_no_frames`, `webcam_read_failed`,
@@ -95,6 +122,10 @@ loading is mandatory.
 
 ## Blockers / pending
 
-* MIRA15 release: delivered and validated; enabling in the pose service.
+* MIRA15 release: delivered, validated and enabled (Kinect only).
 * 21:04 Dubai: all three running streams were stopped by a usage limit, resumed after reset.
 * Physical Kinect validation: not done (planned for tomorrow).
+* Known limitations: no stall check in group mode; navigation only for a
+  robot-linked patient; `complete_exercise` does not require finalized attempts;
+  empty lobby shows "0 of 0 connected" before the first join.
+* Install and daily start: `INSTALL.md`.
