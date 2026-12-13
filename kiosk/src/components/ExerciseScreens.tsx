@@ -558,15 +558,34 @@ export function ExecuteScreen({
     camera.rebaseline();
   }
 
+  // Complete / Skip / End wait until every set attempt's finalize call has
+  // finished, so the server never sees the exercise end with an attempt still
+  // in progress (a verified last set keeps its accepted bouts). Usually instant.
+  const [flushing, setFlushing] = useState(false);
+  const afterFinalize = (run: () => void) => () => {
+    if (!verifier) {
+      run();
+      return;
+    }
+    setFlushing(true);
+    void verifier.flush().then(() => {
+      if (mountedRef.current) setFlushing(false);
+      run();
+    });
+  };
+  const completeExercise = afterFinalize(() => onComplete(completionValues(progress), countSource));
+  const skipExercise = afterFinalize(onSkip);
+  const endSession = afterFinalize(onEnd);
+
   const live = !busy && !done && !resting && !verifying;
   useVoiceCommands([
     { id: 'skip-rest', run: () => endRest(), enabled: !busy && resting },
     { id: 'add-one', run: () => handleEvent({ type: 'repetition' }), enabled: live && !reached },
     { id: 'remove-one', run: () => handleEvent({ type: 'repetition_undo' }), enabled: live && progress.repetitionsInSet > 0 },
     { id: 'complete-set', run: () => handleEvent({ type: 'set_complete' }), enabled: live && reached },
-    { id: 'complete-exercise', run: () => onComplete(completionValues(progress), countSource), enabled: !busy && done },
-    { id: 'skip-exercise', run: onSkip, enabled: !busy, confirm: 'skip this exercise' },
-    { id: 'end-session', run: onEnd, enabled: !busy, confirm: 'end the session' },
+    { id: 'complete-exercise', run: completeExercise, enabled: !busy && !flushing && done },
+    { id: 'skip-exercise', run: skipExercise, enabled: !busy && !flushing, confirm: 'skip this exercise' },
+    { id: 'end-session', run: endSession, enabled: !busy && !flushing, confirm: 'end the session' },
   ]);
   const lastScored = [...scores].reverse().find((item) => item.result.scored)?.result;
   useAssistantContext({
@@ -767,8 +786,8 @@ export function ExecuteScreen({
             <DevProgressControls
               progress={progress}
               dispatch={handleEvent}
-              busy={busy}
-              onCompleteExercise={() => onComplete(completionValues(progress), countSource)}
+              busy={busy || flushing}
+              onCompleteExercise={completeExercise}
               mode={camera.source === 'camera' ? 'camera' : 'manual'}
               showUndo={camera.enabled}
             />
@@ -782,10 +801,10 @@ export function ExecuteScreen({
             {error}
           </p>
         ) : null}
-        <button className="btn btn-outline btn-lg action-secondary" onClick={onSkip} disabled={busy}>
+        <button className="btn btn-outline btn-lg action-secondary" onClick={skipExercise} disabled={busy || flushing}>
           <Icon name="skip" /> Skip Exercise
         </button>
-        <button className="btn btn-outline btn-lg action-secondary" onClick={onEnd} disabled={busy}>
+        <button className="btn btn-outline btn-lg action-secondary" onClick={endSession} disabled={busy || flushing}>
           <Icon name="xCircle" /> End Session
         </button>
       </footer>

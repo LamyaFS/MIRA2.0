@@ -280,7 +280,12 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
       const values = slotCompletionValues(s);
       outcomes.current[slot] = { status: 'completed', ...values };
       const m = member(slot);
-      void serverCall(slot, () => api.updateSession({ action: 'complete_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber, ...values }));
+      // After this slot's finalize calls: the server refuses to complete an
+      // exercise with an attempt in progress (attempts_not_final).
+      void serverCall(slot, async () => {
+        await verifiers.get(slot)?.flush();
+        return api.updateSession({ action: 'complete_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber, ...values });
+      });
       voice.speak([`${labels[slot]}, well done. You finished this exercise.`]);
     } else if (s.phase === 'exercising') {
       startSlotSet(slot, s.progress.currentSet);
@@ -345,6 +350,15 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
     trackBouts(slot, next);
   }
 
+  // End Session (asks for confirmation next): first let every finalize call finish.
+  const [ending, setEnding] = useState(false);
+  const endAfterFinalize = async () => {
+    setEnding(true);
+    await Promise.all([...verifiers.values()].map((v) => v.flush()));
+    if (mounted.current) setEnding(false);
+    onEnd();
+  };
+
   const staffSkipSlot = (slot: Slot) => {
     setStaffSkip(null);
     const s = slotRun(runRef.current, slot);
@@ -353,7 +367,10 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
     setRun(skipSlot(runRef.current, slot));
     outcomes.current[slot] = { status: 'skipped', setsCompleted: s.progress.setsCompleted, repetitionsCompleted: s.progress.totalRepetitions };
     const m = member(slot);
-    void serverCall(slot, () => api.updateSession({ action: 'skip_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber }));
+    void serverCall(slot, async () => {
+      await verifiers.get(slot)?.flush(); // earlier sets keep their accepted bouts
+      return api.updateSession({ action: 'skip_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber });
+    });
   }
 
   const trackingText = (slot: Slot): string => {
@@ -425,7 +442,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
       </ul>
 
       <footer className="action-bar">
-        <button className="btn btn-outline btn-lg action-secondary" onClick={onEnd}>
+        <button className="btn btn-outline btn-lg action-secondary" onClick={() => void endAfterFinalize()} disabled={ending}>
           <Icon name="xCircle" /> End Session
         </button>
         <p className="group-exec-foot">Each person moves at their own pace. We continue when everyone has finished.</p>

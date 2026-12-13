@@ -54,6 +54,11 @@ export interface VerifierDeps {
 export const BOUT_WAIT_MS = 8_000;
 export const SAVE_WAIT_MS = 15_000;
 const FINALIZE_RETRY_MS = [2_000, 6_000];
+// flush(): longest wait for pending finalize calls (bout saves + retries) before
+// the exercise is completed, skipped or ended. The server refuses to complete an
+// exercise with an attempt in progress (attempts_not_final), so a verified last
+// set is accepted before the exercise ends, never abandoned by a race.
+export const FLUSH_MAX_MS = 25_000;
 
 export interface CompletionOutcome {
   // 'accepted': the set may complete now; 'review': ask the patient; 'ignored': duplicate/stale.
@@ -68,6 +73,7 @@ export class SlotVerifier {
   private readonly saves = new Map<string, Promise<unknown>[]>();
   private readonly results = new Map<string, BoutResult[]>();
   private readonly finalized = new Set<string>();
+  private readonly finalizing = new Set<Promise<void>>();
   private readonly slot: Slot;
   private readonly sessionId: string;
   private readonly sequenceNumber: number;
@@ -240,7 +246,7 @@ export class SlotVerifier {
   private finalize(attempt: Attempt, outcome: FinalOutcome, actualReps: number, result: VerifyResult | null, reason: string | null) {
     if (this.finalized.has(attempt.key)) return;
     this.finalized.add(attempt.key);
-    void (async () => {
+    const pending = (async () => {
       const attemptId = await this.attemptIdFor(attempt.key);
       if (!attemptId) {
         this.deps.log?.('set attempt not finalized: no attempt id', { slot: this.slot, set: attempt.setNumber, outcome });
@@ -260,5 +266,14 @@ export class SlotVerifier {
         await this.deps.wait(delay);
       }
     })();
+    const tracked = pending.catch(() => undefined).finally(() => this.finalizing.delete(tracked));
+    this.finalizing.add(tracked);
+  }
+
+  // Resolves when every finalize call started so far has finished (or after
+  // FLUSH_MAX_MS). Call before complete_exercise / skip_exercise / end_session.
+  async flush(): Promise<void> {
+    if (this.finalizing.size === 0) return;
+    await Promise.race([Promise.all([...this.finalizing]), this.deps.wait(FLUSH_MAX_MS)]);
   }
 }

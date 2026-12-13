@@ -88,6 +88,7 @@ const CODE_RESPONSES: Record<string, { status: number; message: string }> = {
   attempt_not_found: { status: 404, message: "This set attempt is not available on this MIRA device." },
   exercise_not_active: { status: 409, message: "Start the exercise first." },
   attempt_in_progress: { status: 409, message: "Another set attempt is still running." },
+  attempts_not_final: { status: 409, message: "The last set is still being saved. Please try again in a moment." },
   set_already_completed: { status: 409, message: "This set is already completed." },
   set_already_scored: { status: 409, message: "This set was already scored without verification." },
   too_many_attempts: { status: 409, message: "Too many attempts for this set." },

@@ -22,6 +22,7 @@ function harness(opts: {
   verify?: (key: string, slot: Slot) => Promise<VerifyAnswer>;
   attemptOk?: boolean;
   scoring?: boolean | null;
+  finalizeGate?: Promise<void>;
 } = {}) {
   const posts: [string, unknown][] = [];
   const starts: Record<string, unknown>[] = [];
@@ -45,6 +46,7 @@ function harness(opts: {
         : { ok: true, value: { attemptId: `att-${starts.length}`, attemptNumber: starts.length } };
     },
     finalizeSetAttempt: async (body) => {
+      if (opts.finalizeGate) await opts.finalizeGate;
       finals.push(body);
       return { ok: true };
     },
@@ -242,4 +244,33 @@ test('finalize waits for this attempt\'s bout saves', async () => {
   await settled();
   assert.equal(saved, true);
   assert.equal(h.finals.length, 1);
+});
+
+test('flush: resolves only after the pending finalize call has finished', async () => {
+  let open!: () => void;
+  const h = harness({ finalizeGate: new Promise<void>((resolve) => (open = resolve)) });
+  const v = h.make();
+  await v.flush(); // nothing pending: immediate
+  await v.startSet(1);
+  assert.deepEqual(await v.complete(10), { kind: 'accepted', outcome: 'verified' });
+  let flushed = false;
+  void v.flush().then(() => (flushed = true));
+  await settled();
+  assert.equal(flushed, false, 'the verified finalize is still on its way');
+  assert.equal(h.finals.length, 0);
+  open();
+  await settled();
+  assert.equal(flushed, true);
+  assert.equal(h.finals[0]!.outcome, 'verified');
+  await v.flush(); // nothing left: immediate
+});
+
+test('flush: also waits for an abandoned attempt (cancel) and never throws', async () => {
+  const h = harness();
+  const v = h.make();
+  await v.startSet(1);
+  v.cancel(3);
+  await v.flush();
+  assert.equal(h.finals.length, 1);
+  assert.equal(h.finals[0]!.outcome, 'abandoned');
 });
