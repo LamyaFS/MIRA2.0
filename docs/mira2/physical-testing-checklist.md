@@ -88,3 +88,5 @@ Record the time taken and every problem seen.
 | W.2 | Visibility figure uses keypoint confidence only (no depth) | |
 | W.3 | Rep counting E1, E2, E5 work; E3, E4 shown as unavailable | |
 | W.4 | Set completes as "unverified (no depth)"; therapist app shows "Limited session (laptop camera)" | |
+| W.5 | Frame rate, with the dashboard closed or no session running: restart the pose service with `webcam_fourcc = MJPG` in `config.ini`. The start-up log names the negotiated format and driver fps; health `fps` should rise from 7.3. If it stays near 7, repeat in good light (auto-exposure). Keep `MJPG` only if tracking and face recognition look the same. | |
+| W.6 | Attempts: complete an exercise right after its last set; skip an exercise mid-set. In Studio, `set_attempts` has no `in_progress` row for either exercise, and the skipped one's open attempt is `abandoned` / `exercise_skipped` | |

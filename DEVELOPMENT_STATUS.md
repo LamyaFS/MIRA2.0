@@ -58,19 +58,19 @@ loading is mandatory.
 
 | Stream | Owns | Status |
 |---|---|---|
-| Pose service | `pose-service/**` | built (23e01ec): 151 passed / 4 skipped (111 before); 155/155 with real models (ST-GCN, KIMORE, MIRA15). `check` with MIRA15 OK. Live: webcam capture + GPU YOLO/ByteTrack ~31 ms/frame; laptop webcam only 7.3 fps; Kinect path not run (no Kinect connected) |
+| Pose service | `pose-service/**` | built (23e01ec): 151 passed / 4 skipped (111 before); 155/155 with real models (ST-GCN, KIMORE, MIRA15). `check` with MIRA15 OK. Live: webcam capture + GPU YOLO/ByteTrack ~31 ms/frame; laptop webcam 7.3 fps = camera-limited (see "Webcam frame rate"); opt-in `webcam_fourcc` (41a8f6e); Kinect path not run (no Kinect connected) |
 | Database + Edge Functions | `supabase/**`, `scripts/seed*` | built (f3bea09): 7 migrations, 4 new functions + `kiosk-session` extended, local demo seed |
-| Dashboard | `kiosk/**` | built (6d95598): 260/260 tests (185 before), typecheck, lint, build clean; run live against the local stack (see Integration). Group resume after reload added (7d37446). Open: no stall check in group mode |
+| Dashboard | `kiosk/**` | built (6d95598): 260/260 tests (185 before), typecheck, lint, build clean; run live against the local stack (see Integration). Group resume after reload (7d37446); waits for finalize before complete/skip/end (363e691); empty-lobby text (1f4dabf). Open: no stall check in group mode |
 | Mobile | `mobile/**` | built: 71/71 node tests, typecheck clean, Android bundle builds; `mobile/.env` points at the laptop LAN IP; not yet run on a phone |
 
 ## Test results (after integration, re-run by the main session 2026-12-13 evening)
 
 | Area | Command | Result |
 |---|---|---|
-| Pose service | `pose-service\.venv\Scripts\python -m pytest -q` | 151 passed, 4 skipped (real-model tests: 155/155 per the stream, with `MIRA15_ROOT`) |
-| Dashboard | `node --test` over `kiosk/src/**/*.test.ts`; `npx tsc -b`; `npx oxlint` | 261/261; clean |
+| Pose service | `pose-service\.venv\Scripts\python -m pytest -q` | 152 passed, 4 skipped (real-model tests: 155/155 per the stream, with `MIRA15_ROOT`) |
+| Dashboard | `node --test` over `kiosk/src/**/*.test.ts`; `npx tsc -b`; `npx oxlint` | 264/264; clean |
 | Mobile | `node --test` over `mobile/src/**/*.test.ts`; `npx tsc --noEmit` | 71/71; clean |
-| Database | `npx supabase test db` (pgTAP) | 658/658 (14 files; 471 at baseline) |
+| Database | `npx supabase test db` (pgTAP) | 676/676 (15 files; 471 at baseline) |
 | Edge Functions | `node --test supabase/functions/*/*.test.ts supabase/functions/_shared/*.test.ts` | 56/56 |
 | Edge Functions (integration) | `node --test supabase/tests/functions/*.integration.test.mjs` | 33/33 **per the database stream; not re-run** (writes to the local DB) |
 
@@ -120,12 +120,59 @@ robot, real `robot-lobby` calls as patients):
 * Every individual and group workflow must run end to end without scoring.
 * Exact MIRA15 files, layout and config: `docs/mira2/pose-service.md` → "MIRA15 installation".
 
+## Set attempts: terminal state before an exercise ends (363e691, 2026-12-13 night)
+
+* Migration `20261213150000` (applied to the local stack with `migration up`,
+  no reset): `complete_exercise` is refused with `attempts_not_final` while the
+  exercise has an attempt `in_progress`; a trigger blocks any other path to
+  `completed` too. It never auto-abandons, so a verified last set whose
+  finalize is still on its way keeps its accepted bouts.
+* `skip_exercise` abandons that exercise's open attempts in the same
+  transaction (`abandoned` / `exercise_skipped`) and rejects their provisional
+  bouts; finalized attempts and accepted bouts are untouched. Cancelled
+  sessions already did this; a completed session can no longer leave one open.
+* Dashboard: each `SlotVerifier` tracks its finalize calls; Complete, Skip and
+  End (individual and group) first wait for them (`flush`, max 25 s).
+* Tests: 18 new pgTAP checks, 2 new dashboard tests. Not yet exercised live
+  (checklist W.6).
+
+## Webcam frame rate (investigated 2026-12-13 night)
+
+* Live: steady 7.3 fps at 1280x720, YOLO + ByteTrack ~31 ms/frame.
+* Processing-only benchmark (same code and pinned models, stand-in camera,
+  stored 1280x720 photos, live service sharing the GPU): ~27 ms/frame incl.
+  observation, slot routing and faces = ~37 fps with 2-4 people. So ~105 ms
+  per frame is spent waiting in `VideoCapture.read()`: **the camera is the
+  bottleneck**, not YOLO, tracking, identity or face ID.
+* Likely cause: DirectShow negotiating an uncompressed 720p mode (~7.5 fps on
+  many laptop webcams; 30 fps only as MJPG), or auto-exposure in dim light.
+  Not confirmed: that needs the camera, which the running service was using.
+* Opt-in fix (41a8f6e): `[camera] webcam_fourcc = MJPG` (same resolution, so
+  tracking and identity inputs are unchanged; falls back to the driver format).
+  The open log line now reports the negotiated format and driver fps.
+  Default stays empty (unchanged) until tried: checklist W.5.
+* Secondary: face detection (YuNet, CPU, full 1280x720) ~64 ms per call, run
+  in the camera loop at most 2/s while an enrolled participant is unidentified
+  (0.5/s once identified). At 30 fps that drops ~2 frames per check. Not
+  changed tonight (a smaller detection image would change face-ID accuracy).
+
 ## Blockers / pending
 
 * MIRA15 release: delivered, validated and enabled (Kinect only).
 * 21:04 Dubai: all three running streams were stopped by a usage limit, resumed after reset.
 * Physical Kinect validation: not done (planned for tomorrow).
-* Known limitations: no stall check in group mode; navigation only for a
-  robot-linked patient; `complete_exercise` does not require finalized attempts;
-  empty lobby shows "0 of 0 connected" before the first join.
+* Fixed 2026-12-13 night: exercise completion requires finalized attempts
+  (363e691); empty lobby text (1f4dabf); webcam fps diagnosed (41a8f6e).
+* Remaining limitations:
+  - no stall check in group mode;
+  - navigation only for a robot-linked patient (simulation only);
+  - admin PIN needs the Jetson network agent; on the laptop only the
+    development bypass (`npm run dev`) exists;
+  - webcam fps fix not yet tried; face detection cost in the camera loop;
+  - not yet run live: face enrollment/recognition with a person, exercise
+    sets and attempts, phone apps, navigation from the app;
+  - Kinect path, mirror direction, MIRA15 on the registered 512x424 image and
+    all thresholds unvalidated (physical testing tomorrow);
+  - Edge Function integration tests not re-run since integration (33/33 per
+    the database stream).
 * Install and daily start: `INSTALL.md`.

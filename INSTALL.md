@@ -277,6 +277,8 @@ $env:MIRA15_ROOT = "C:\Projects\MIRA2\models\MIRA15\MIRA15"; .venv\Scripts\pytho
 | Sign-in fails with "email provider disabled" | `[auth.email] enable_signup` must be `true` in `supabase\config.toml`. Public sign-ups stay off through `[auth] enable_signup = false`. Run `npx supabase stop` and then `start` after any change |
 | Dashboard: "Camera not available" | The pose service is not running, or the page origin is not in `allowed_origins`. Open `127.0.0.1:5173`, not `localhost` |
 | Camera card: Kinect "Not found" | SDK not installed, Kinect not on USB 3, or no power. The service retries every 5 s |
+| Laptop camera only ~7 fps | The camera, not the processing, is the limit: about 27 ms of processing per frame, about 37 fps possible. Set `webcam_fourcc = MJPG` in `config.ini` and restart the pose service; the start-up log shows the format and fps negotiated. Dim light can also lower the rate (auto-exposure) |
+| "The last set is still being saved" | An exercise is completed only after every set attempt is finalized. Tap again after a moment |
 | Scoring "unavailable" | The MIRA15 folder is missing or a hash does not match. Run `pose_service check` |
 | Phone: network error at sign-in | `EXPO_PUBLIC_SUPABASE_URL` must use the laptop's Wi-Fi IPv4, not `127.0.0.1`. Allow Docker and Node through Windows Defender Firewall on private networks. Phone and laptop must be on the same Wi-Fi |
 | Group QR: "rate limited" | One new code per robot every 20 s. The robot retries by itself |
