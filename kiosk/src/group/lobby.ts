@@ -115,6 +115,15 @@ export function parseLobbyStart(value: unknown): GroupMemberSession[] | null {
   return out;
 }
 
+// After a reload: the first shared exercise that is not finished for every
+// member (completed or skipped). Equal to the plan length when all are done.
+export function resumeIndex(members: readonly GroupMemberSession[]): number {
+  const plan = members[0]?.exercises ?? [];
+  const done = (status: string) => status === 'completed' || status === 'skipped';
+  const index = plan.findIndex((_, i) => members.some((m) => !done(m.exercises[i]?.status ?? 'pending')));
+  return index === -1 ? plan.length : index;
+}
+
 // --------------------------------------------------------------- rules
 
 export interface LobbyView {

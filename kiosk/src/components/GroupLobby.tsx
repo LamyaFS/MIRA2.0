@@ -21,6 +21,7 @@ import { QrCode } from './QrCode';
 
 const POLL_MS = 2000;
 const RETRY_MS = 10_000;
+const RATE_LIMIT_RETRY_MS = 5_000; // the server allows one new code per robot every 20 s
 
 interface Props {
   api: Mira2Api;
@@ -49,6 +50,10 @@ export function GroupLobby({ api, onStarted, onCancel }: Props) {
         setQr(result.value.qr);
         setQrError(null);
         timer = window.setTimeout(() => void open(), Math.max(20, result.value.expiresInSeconds - 5) * 1000);
+      } else if (result.code === 'rate_limited') {
+        // A code was issued moments ago (e.g. Back and Group session again): keep
+        // what is on screen and ask again shortly, without an error message.
+        timer = window.setTimeout(() => void open(), RATE_LIMIT_RETRY_MS);
       } else {
         setQr(null);
         setQrError(result.message);

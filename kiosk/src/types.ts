@@ -26,6 +26,8 @@ export interface KioskSession {
   startedAt: string | null;
   patientDisplayName: string;
   exercises: KioskSessionExercise[];
+  // MIRA 2.0: set when this session belongs to a group session on this robot.
+  groupSessionId?: string | null;
 }
 
 export type KioskView =

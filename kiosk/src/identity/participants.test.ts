@@ -36,6 +36,9 @@ test('GET /v1/participants: contract body; strict', () => {
   assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, visibility: { L_KNEE: true } }] }), null);
   assert.equal(parseParticipants({ ...BODY, slots: [SLOT, SLOT] }), null);
   assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, visibility: null }] })!.slots[0]!.visibility, null);
+  // Webcam: E3/E4 need depth, the service sends null = not counted by this camera.
+  const webcam = parseParticipants({ ...BODY, slots: [{ ...SLOT, reps: { E1: 2, E3: null, E4: null } }] })!;
+  assert.deepEqual(webcam.slots[0]!.reps, { E1: 2 });
   // Only booleans and counts: no track ids or coordinates are kept even if sent.
   const extra = parseParticipants({ ...BODY, slots: [{ ...SLOT, trackId: 7, keypoints: [[1, 2]] }] })!;
   assert.equal('trackId' in extra.slots[0]!, false);

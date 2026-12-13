@@ -13,6 +13,7 @@ import { AdminMenu } from './components/AdminMenu';
 import { Backdrop } from './components/Backdrop';
 import { KioskHeader, type HeaderTone } from './components/KioskHeader';
 import { LoginView } from './components/LoginView';
+import { GroupSession } from './components/GroupSession';
 import { Mira2Home } from './components/Mira2Home';
 import type { Mira2Api } from './mira2/api';
 import { Mira2ApiContext } from './mira2/context';
@@ -180,9 +181,21 @@ export default function App() {
     case 'connected':
       // Keyed by session: a new session always starts with fresh runner state.
       // onClosed re-asks the server (normally: no active session -> robot home).
-      content = (
-        <SessionRunner key={view.session.sessionId} session={view.session} onClosed={reload} onAdminAllowedChange={setAdminAllowed} />
-      );
+      // A member session of a running group (dashboard reloaded): resume the
+      // group; one member's session never runs as an individual session.
+      content =
+        view.session.groupSessionId && flags.groupSessions ? (
+          <GroupSession
+            key={view.session.groupSessionId}
+            api={realApi()}
+            flags={flags}
+            resume
+            onClosed={reload}
+            onAdminAllowedChange={setAdminAllowed}
+          />
+        ) : (
+          <SessionRunner key={view.session.sessionId} session={view.session} onClosed={reload} onAdminAllowedChange={setAdminAllowed} />
+        );
       break;
     case 'error':
       content = (

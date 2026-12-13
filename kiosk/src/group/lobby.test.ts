@@ -10,6 +10,7 @@ import {
   parseLobbyOpen,
   parseLobbyStart,
   parseLobbyState,
+  resumeIndex,
 } from './lobby.ts';
 
 const G = '11111111-2222-4333-8444-5555555555f1';
@@ -76,4 +77,20 @@ test('start: one session per slot, same shared plan for everyone', () => {
   ] }), null);
   assert.equal(parseLobbyStart({ sessions: [{ slot: 'A', session_id: S(1), patient_id: P(1), exercises: [{ ...EXERCISE, status: 'odd' }] }] }), null);
   assert.equal(parseLobbyStart({ sessions: [] }), null);
+});
+
+test('resume after a reload: first exercise not finished for every member', () => {
+  const two = (a: string, b: string) => [{ ...EXERCISE, status: a }, { ...EXERCISE, sequence_number: 2, code: 'E1', status: b }];
+  const start = (a: string[], b: string[]) =>
+    parseLobbyStart({
+      sessions: [
+        { slot: 'A', session_id: S(1), patient_id: P(1), exercises: two(a[0]!, a[1]!) },
+        { slot: 'B', session_id: S(2), patient_id: P(2), exercises: two(b[0]!, b[1]!) },
+      ],
+    })!;
+  assert.equal(resumeIndex(start(['pending', 'pending'], ['pending', 'pending'])), 0);
+  assert.equal(resumeIndex(start(['completed', 'pending'], ['active', 'pending'])), 0);
+  assert.equal(resumeIndex(start(['completed', 'pending'], ['skipped', 'pending'])), 1);
+  assert.equal(resumeIndex(start(['completed', 'completed'], ['skipped', 'completed'])), 2);
+  assert.equal(resumeIndex([]), 0);
 });

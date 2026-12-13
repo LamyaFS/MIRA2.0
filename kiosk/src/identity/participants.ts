@@ -48,6 +48,7 @@ function parseSlot(value: unknown): ParticipantSlot | null {
     if (!isRecord(value.reps)) return null;
     for (const [code, count] of Object.entries(value.reps)) {
       if (!(EXERCISE_CODES as readonly string[]).includes(code)) return null;
+      if (count === null) continue; // not counted by this camera (webcam: E3/E4 need depth)
       if (!isFiniteNumber(count) || !Number.isInteger(count) || count < 0) return null;
       reps[code as ExerciseCode] = count;
     }

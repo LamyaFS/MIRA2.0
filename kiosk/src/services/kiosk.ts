@@ -42,6 +42,7 @@ function parseSession(value: unknown): KioskSession | null {
     startedAt: typeof value.started_at === 'string' ? value.started_at : null,
     patientDisplayName: str(value, 'patient_display_name'),
     exercises: exercises.sort((a, b) => a.sequenceNumber - b.sequenceNumber),
+    groupSessionId: typeof value.group_session_id === 'string' ? value.group_session_id : null,
   };
 }
 

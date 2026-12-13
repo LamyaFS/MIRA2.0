@@ -1,12 +1,15 @@
 // A whole group session on one robot (VITE_MIRA_GROUP_SESSIONS_ENABLED):
 //   lobby (shared QR) -> identification & readiness -> each shared exercise
 //   (GroupExerciseScreen) -> complete_session for every member -> summary.
+// With `resume` (dashboard reloaded while the group was running) the lobby is
+// skipped: robot-lobby start is idempotent and returns the running sessions,
+// and the group continues at identification, then the first unfinished exercise.
 // Members are shown by slot ("Patient A"), never by full name. Ending early
 // asks for confirmation and ends every member's session.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { GroupMemberSession, LobbyState } from '../group/lobby';
+import { resumeIndex, type GroupMemberSession, type LobbyState } from '../group/lobby';
 import { clearParticipants } from '../identity/participants';
 import { exerciseTitle } from '../lib/format';
 import type { Mira2Api } from '../mira2/api';
@@ -20,6 +23,7 @@ import { IdentifyScreen } from './IdentifyScreen';
 
 type Phase =
   | { kind: 'lobby' }
+  | { kind: 'resuming' }
   | { kind: 'identify' }
   | { kind: 'exercise'; index: number }
   | { kind: 'finishing' }
@@ -29,11 +33,15 @@ interface Props {
   api: Mira2Api;
   flags: Mira2Flags;
   onClosed: () => void;
+  resume?: boolean;
   onAdminAllowedChange?: (allowed: boolean) => void;
 }
 
-export function GroupSession({ api, flags, onClosed, onAdminAllowedChange }: Props) {
-  const [phase, setPhase] = useState<Phase>({ kind: 'lobby' });
+export function GroupSession({ api, flags, onClosed, resume = false, onAdminAllowedChange }: Props) {
+  const [phase, setPhase] = useState<Phase>(resume ? { kind: 'resuming' } : { kind: 'lobby' });
+  const [firstIndex, setFirstIndex] = useState(0);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [resumeTry, setResumeTry] = useState(0);
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [members, setMembers] = useState<GroupMemberSession[]>([]);
   const [manual, setManual] = useState(false);
@@ -45,6 +53,26 @@ export function GroupSession({ api, flags, onClosed, onAdminAllowedChange }: Pro
     onAdminAllowedChange?.(phase.kind !== 'exercise');
     return () => onAdminAllowedChange?.(true);
   }, [phase.kind, onAdminAllowedChange]);
+
+  useEffect(() => {
+    if (phase.kind !== 'resuming') return;
+    let active = true;
+    void (async () => {
+      const [state, started] = await Promise.all([api.lobbyState(), api.startLobby()]);
+      if (!active) return;
+      if (state.ok && state.value && started.ok) {
+        setLobby(state.value);
+        setMembers(started.value);
+        setFirstIndex(resumeIndex(started.value));
+        setPhase({ kind: 'identify' });
+        return;
+      }
+      setResumeError(!started.ok ? started.message : !state.ok ? state.message : 'The group session could not be found.');
+    })();
+    return () => {
+      active = false;
+    };
+  }, [api, phase.kind, resumeTry]);
 
   const plan = useMemo(() => members[0]?.exercises ?? [], [members]);
   const labels = Object.fromEntries(
@@ -92,6 +120,31 @@ export function GroupSession({ api, flags, onClosed, onAdminAllowedChange }: Pro
         onCancel={onClosed}
       />
     );
+  } else if (phase.kind === 'resuming') {
+    screen = (
+      <main className="screen screen-center">
+        <div className="card status-card">
+          {resumeError ? null : <div className="spinner" role="progressbar" aria-label="Resuming" />}
+          <h1 className="title">Resuming the group session…</h1>
+          {resumeError ? (
+            <>
+              <p className="message message-error" role="alert">
+                {resumeError}
+              </p>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  setResumeError(null);
+                  setResumeTry((n) => n + 1);
+                }}
+              >
+                Try again
+              </button>
+            </>
+          ) : null}
+        </div>
+      </main>
+    );
   } else if (phase.kind === 'identify' && lobby) {
     screen = (
       <IdentifyScreen
@@ -101,7 +154,8 @@ export function GroupSession({ api, flags, onClosed, onAdminAllowedChange }: Pro
         members={members}
         onReady={(byHand) => {
           setManual(byHand);
-          setPhase({ kind: 'exercise', index: 0 });
+          if (firstIndex >= plan.length) void finish();
+          else setPhase({ kind: 'exercise', index: firstIndex });
         }}
         onCancel={() => setConfirmEnd(true)}
       />
