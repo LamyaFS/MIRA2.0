@@ -163,6 +163,8 @@ def validate_camera(c: CameraSettings) -> None:
         raise ConfigError("[camera] webcam_index must be 0-9")
     if not (160 <= c.webcam_width <= 3840 and 120 <= c.webcam_height <= 2160):
         raise ConfigError("[camera] webcam_width/webcam_height out of range")
+    if c.webcam_fourcc and not re.fullmatch(r"[A-Z0-9]{4}", c.webcam_fourcc):
+        raise ConfigError("[camera] webcam_fourcc must be empty or 4 characters, e.g. MJPG")
 
 
 def validate_faces(f: FaceSettings) -> None:
@@ -204,6 +206,7 @@ def _camera(parser: configparser.ConfigParser, source: str) -> CameraSettings:
         webcam_index=int(c.get("webcam_index", d.webcam_index)),
         webcam_width=int(c.get("webcam_width", d.webcam_width)),
         webcam_height=int(c.get("webcam_height", d.webcam_height)),
+        webcam_fourcc=c.get("webcam_fourcc", d.webcam_fourcc).strip().upper(),
     )
 
 

@@ -111,6 +111,52 @@ class Cameras(unittest.TestCase):
             WebcamCamera(3, capture_factory=lambda i, b: Cap(False))
         self.assertEqual(caught.exception.code, "webcam_not_found")
 
+    def test_webcam_pixel_format_is_opt_in_with_fallback(self):
+        import cv2
+
+        mjpg = cv2.VideoWriter_fourcc(*"MJPG")
+
+        class Cap:
+            def __init__(self, reads_with_mjpg=True):
+                self.calls, self.reads_with_mjpg = [], reads_with_mjpg
+
+            def isOpened(self):
+                return True
+
+            def set(self, prop, value):
+                self.calls.append((prop, value))
+                return True
+
+            def get(self, prop):
+                return {cv2.CAP_PROP_FOURCC: float(mjpg), cv2.CAP_PROP_FPS: 30.0}.get(prop, 0.0)
+
+            def read(self):
+                ok = self.reads_with_mjpg or (cv2.CAP_PROP_FOURCC, mjpg) not in self.calls
+                return ok, np.zeros((720, 1280, 3), np.uint8)
+
+            def release(self):
+                pass
+
+        caps = []
+
+        def factory(cap_kind):
+            def make(index, backend):
+                caps.append(cap_kind())
+                return caps[-1]
+            return make
+
+        with mock.patch("pose_service.cameras.os.name", "nt"):
+            WebcamCamera(0, capture_factory=factory(Cap))  # default: driver format untouched
+        self.assertNotIn(cv2.CAP_PROP_FOURCC, [p for p, _ in caps[-1].calls])
+        with mock.patch("pose_service.cameras.os.name", "nt"):
+            WebcamCamera(0, capture_factory=factory(Cap), fourcc="MJPG")
+        self.assertEqual(caps[-1].calls[0], (cv2.CAP_PROP_FOURCC, mjpg), "format before size (DirectShow)")
+        caps.clear()
+        with mock.patch("pose_service.cameras.os.name", "nt"):
+            WebcamCamera(0, capture_factory=factory(lambda: Cap(reads_with_mjpg=False)), fourcc="MJPG")
+        self.assertEqual(len(caps), 2, "same backend again without the format")
+        self.assertNotIn(cv2.CAP_PROP_FOURCC, [p for p, _ in caps[-1].calls])
+
     def test_kinect_absent_is_reported_not_raised_further(self):
         class NoSensor:
             closed = False

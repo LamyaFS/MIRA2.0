@@ -71,7 +71,8 @@ def kinect_backend(settings: CameraSettings) -> str:
 
 def open_camera(source: str, settings: CameraSettings, clock: Callable[[], float] = time.monotonic) -> Camera:
     if source == "webcam":
-        return WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height, clock)
+        return WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height, clock,
+                            fourcc=settings.webcam_fourcc)
     if source == "kinect_v2":
         if kinect_backend(settings) == "sdk":
             return KinectV2Camera(clock=clock)
@@ -93,7 +94,8 @@ def probe(source: str, settings: CameraSettings) -> bool:
 
             return F.Freenect2().enumerateDevices() > 0
         if source == "webcam":
-            WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height).close()
+            WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height,
+                         fourcc=settings.webcam_fourcc).close()
             return True
     except Exception as error:  # noqa: BLE001 - absent hardware or driver: "not available"
         log.info("camera %s not available: %s", source, error)
@@ -236,20 +238,40 @@ def _same_px(points: np.ndarray) -> np.ndarray:
     return np.asarray(points, dtype=np.float32)
 
 
+def _negotiated(cap, cv2) -> tuple[str, str]:
+    """The pixel format and frame rate the driver reports (diagnostics only)."""
+    get = getattr(cap, "get", None)
+    if get is None:
+        return "unknown", "unknown"
+    try:
+        code = int(get(cv2.CAP_PROP_FOURCC))
+        fmt = "".join(chr((code >> (8 * i)) & 0xFF) for i in range(4)) if code > 0 else "unknown"
+        fps = get(cv2.CAP_PROP_FPS)
+        return (fmt if fmt.isprintable() else "unknown"), (f"{fps:.1f}" if fps and fps > 0 else "unknown")
+    except Exception:  # noqa: BLE001 - diagnostics must never stop the camera
+        return "unknown", "unknown"
+
+
 class WebcamCamera:
     source = "webcam"
 
     def __init__(self, index: int = 0, width: int = 1280, height: int = 720,
-                 clock: Callable[[], float] = time.monotonic, capture_factory: Callable[[int, int], object] | None = None):
+                 clock: Callable[[], float] = time.monotonic, capture_factory: Callable[[int, int], object] | None = None,
+                 fourcc: str = ""):
         import cv2  # noqa: PLC0415
 
         backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if os.name == "nt" else (cv2.CAP_ANY,)
         make = capture_factory or cv2.VideoCapture
         self._clock = clock
         self._cap = None
-        for backend in backends:
+        # With a configured pixel format, each backend is tried with it first, then
+        # with the driver default (a camera without that format still opens).
+        attempts = [(b, f) for b in backends for f in ((fourcc, "") if fourcc else ("",))]
+        for backend, wanted in attempts:
             cap = make(index, backend)
             if cap.isOpened():
+                if wanted:  # DirectShow: the format must be set before the size
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*wanted))
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
                 ok, image = cap.read()
@@ -259,7 +281,8 @@ class WebcamCamera:
             cap.release()
         if self._cap is None:
             raise CameraError("webcam_not_found", f"no camera at index {index}")
-        log.info("webcam %d opened (%dx%d)", index, image.shape[1], image.shape[0])
+        log.info("webcam %d opened (%dx%d, format %s, driver fps %s)", index, image.shape[1], image.shape[0],
+                 *_negotiated(self._cap, cv2))
 
     def read(self) -> CameraFrame:
         ok, image = self._cap.read()
