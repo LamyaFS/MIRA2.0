@@ -83,6 +83,9 @@ export const SOURCE_NAMES: Record<CameraSourceId, string> = {
 const ERROR_TEXT: Record<string, string> = {
   kinect_not_found: 'The Kinect v2 was not found. Check that it is plugged in and powered.',
   webcam_not_found: 'The laptop camera was not found.',
+  kinect_no_frames: 'The Kinect v2 is connected but is not sending pictures. Check its power and USB 3.0 cable.',
+  webcam_read_failed: 'The laptop camera stopped sending pictures.',
+  tracker_unavailable: 'The person tracker could not be started on this computer.',
 };
 
 export function cameraErrorText(error: string | null): string | null {
