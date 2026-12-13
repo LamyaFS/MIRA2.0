@@ -22,7 +22,7 @@ import { dose, exerciseTitle, formatLongDate } from '../lib/format';
 import { monitorConfig } from '../monitoring/env';
 import type { BoutResult } from '../monitoring/boutAnalysis';
 import type { Bout } from '../monitoring/bouts';
-import { recordBoutScore, updateSession } from '../services/kiosk';
+import { recordAttemptBoutScore, recordBoutScore, updateSession } from '../services/kiosk';
 import type { BoutSaveOutcome } from '../monitoring/boutSave';
 import type { KioskSession, KioskSessionExercise, SessionUpdateRequest, SessionUpdateResult } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -96,6 +96,29 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
       }
       if (!save.saved) {
         // No patient data: the exercise position and the reason only.
+        console.warn('MIRA: bout score not saved', {
+          exercise: exercise.sequenceNumber, set: bout.setNumber, bout: bout.boutNumber, reason: save.reason, attempts: save.attempts,
+        });
+      }
+      setLastBout((shown) => (shown && shown.bout === bout ? { ...shown, save } : shown));
+    })();
+  };
+
+  // MIRA 2.0 set verification (VITE_MIRA_SET_VERIFICATION_ENABLED): the same
+  // save, with the bout's set attempt (provisional until the attempt is
+  // finalized). Returns the save so the attempt can wait for it.
+  const saveAttemptBout = (exercise: KioskSessionExercise, bout: Bout, result: BoutResult, setAttemptId: string): Promise<void> => {
+    const sessionId = session.sessionId;
+    setLastBout({ bout, result, save: 'saving' });
+    setBoutScores((known) => ({ ...known, [exercise.sequenceNumber]: [...(known[exercise.sequenceNumber] ?? []), { bout, result }] }));
+    return (async () => {
+      let save: BoutSaveOutcome;
+      try {
+        save = await recordAttemptBoutScore(sessionId, exercise.sequenceNumber, bout.setNumber, bout.boutNumber, result, setAttemptId);
+      } catch {
+        save = { saved: false, reason: 'unknown', attempts: 1 };
+      }
+      if (!save.saved) {
         console.warn('MIRA: bout score not saved', {
           exercise: exercise.sequenceNumber, set: bout.setNumber, bout: bout.boutNumber, reason: save.reason, attempts: save.attempts,
         });
@@ -282,6 +305,8 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
         error={error}
         onComplete={(values, source) => void complete(values, source)}
         onBoutResult={boutsEnabled ? (bout, result) => saveBout(current, bout, result) : undefined}
+        onAttemptBoutResult={boutsEnabled ? (bout, result, attemptId) => saveAttemptBout(current, bout, result, attemptId) : undefined}
+        sessionId={session.sessionId}
         scores={boutScores[current.sequenceNumber] ?? []}
         lastBout={lastBout}
         {...secondary}

@@ -957,3 +957,163 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .ai-score-note { margin: 0; font-size: 1.2rem; color: var(--muted); }
 .ai-score-low { color: #8a5a00; font-weight: 700; }
 .ai-score-har { display: block; font-size: 1.1rem; opacity: 0.85; }
+
+/* ===================================================================== MIRA 2.0
+   Same tokens as above (no new palette). Patient-facing text stays large;
+   staff-only actions are marked with the lock icon. */
+.brand-version { color: var(--blue); }
+.mode-back { position: fixed; right: 1.6rem; bottom: 1.4rem; z-index: 5; }
+.mock-open { position: fixed; left: 1.2rem; bottom: 1.2rem; z-index: 50; border-style: dashed; }
+.mock-banner { margin: 0 3rem; }
+.sim-banner {
+  margin: 0 auto; display: inline-flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.8rem; border-radius: 999px;
+  background: #fef3c7; color: #6b4300; border: 2px dashed #e0b84a; font-size: 1.8rem; font-weight: 800; letter-spacing: 0.04em;
+}
+.sim-banner .icon { width: 2.2rem; height: 2.2rem; }
+
+/* Home: operating mode + camera */
+.mira2-home {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(30rem, 1fr); grid-template-areas: "head head" "modes camera" "blocked blocked";
+  align-content: safe center; gap: 1.6rem 2.4rem; text-align: left;
+}
+.mira2-home-no-camera { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "blocked"; }
+.mira2-home-head { grid-area: head; text-align: center; display: flex; flex-direction: column; gap: 0.5rem; }
+.mode-cards { grid-area: modes; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.6rem; }
+.mode-card { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; padding: 2rem 2.2rem; }
+.mode-card .icon-circle { color: var(--blue); }
+.mode-title { margin: 0; font-size: 3rem; font-weight: 800; }
+.mode-text { margin: 0; font-size: 1.7rem; color: var(--navy-soft); line-height: 1.35; }
+.mode-sim { margin: 0; font-size: 1.4rem; font-weight: 700; color: #8a5300; }
+.mode-actions { margin-top: auto; width: 100%; display: flex; flex-direction: column; gap: 1rem; }
+.mode-actions .btn { width: 100%; }
+.mira2-home-camera { grid-area: camera; display: flex; flex-direction: column; gap: 1rem; }
+.mira2-home-blocked { grid-area: blocked; justify-self: center; display: flex; align-items: center; gap: 0.8rem; }
+.camera-card { padding: 1.6rem 1.8rem; display: flex; flex-direction: column; gap: 1rem; text-align: left; }
+.camera-card .card-heading { margin: 0; }
+.camera-note { margin: 0; display: flex; align-items: center; gap: 0.6rem; font-size: 1.35rem; color: var(--muted); }
+.camera-options { display: flex; flex-direction: column; gap: 0.8rem; }
+.camera-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; min-height: max(56px, 5.6rem); padding: 0.8rem 1.4rem;
+  border-radius: var(--radius-sm); border: 2px solid var(--line-strong); background: #fff; text-align: left;
+}
+.camera-option-active { border-color: var(--accent); background: var(--sky-soft); box-shadow: 0 0 0 0.3rem rgba(26, 140, 255, 0.12); }
+.camera-option-name { font-size: 1.6rem; font-weight: 800; }
+.camera-option-state { display: flex; align-items: center; gap: 0.5rem; font-size: 1.3rem; color: var(--navy-soft); }
+.camera-option-state .icon { width: 1.6rem; height: 1.6rem; color: #16a34a; }
+.camera-capability { margin: 0; font-size: 1.35rem; color: var(--navy-soft); line-height: 1.4; }
+
+/* Visibility figure: filled + check = seen; hollow + cross = not seen; dashed grey = unknown */
+.vis-figure { display: block; height: 100%; width: auto; }
+.vis-figure-large { height: clamp(12rem, 22vh, 20rem); }
+.vis-figure-small { height: 5.6rem; }
+.vis-head { fill: none; stroke: #b9c6d6; stroke-width: 2.5; }
+.vis-bone { stroke: #b9c6d6; stroke-width: 3; stroke-linecap: round; }
+.vis-joint circle { stroke-width: 2.2; }
+.vis-joint-visible circle { fill: var(--green); stroke: #15803d; }
+.vis-joint-hidden circle { fill: #fff; stroke: var(--danger); stroke-width: 2.6; }
+.vis-joint-unknown circle { fill: #fff; stroke: #8b96a7; stroke-dasharray: 2 2; }
+.vis-mark { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.vis-joint-visible .vis-mark { stroke: #fff; }
+.vis-joint-hidden .vis-mark { stroke: var(--danger); }
+.vis-card { display: flex; align-items: center; gap: 1.6rem; padding: 0.8rem 1.2rem; border-radius: var(--radius-sm); background: var(--sky-soft); border: 1px solid var(--line); }
+.vis-card-ready { background: var(--green-soft); border-color: #bfe8cb; }
+.vis-card-text { display: flex; flex-direction: column; gap: 0.4rem; text-align: left; }
+.vis-card-title { margin: 0; font-size: 1.6rem; font-weight: 800; }
+.vis-card-status { margin: 0; display: flex; align-items: center; gap: 0.6rem; font-size: 1.8rem; font-weight: 700; color: var(--navy); }
+.vis-card-status-ready { color: var(--green-text); }
+.vis-card-legend { margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: max(12px, 1.15rem); color: var(--muted); }
+.vis-legend-dot { width: 1.3rem; height: 1.3rem; border-radius: 50%; display: inline-block; margin-left: 0.6rem; }
+.vis-legend-visible { background: var(--green); border: 2px solid #15803d; }
+.vis-legend-hidden { background: #fff; border: 2px solid var(--danger); }
+.prep-info .vis-figure-large { height: clamp(9rem, 16vh, 14rem); }
+.exec-vis { flex: none; }
+.vis-live-hint { margin: 0; padding: 0.6rem 1.2rem; border-radius: 0.8rem; background: #fff7e6; color: #6b4300; font-size: 1.6rem; font-weight: 700; }
+
+/* End-of-set check */
+.verify-panel { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 1.2rem 1.6rem; border-radius: var(--radius); background: #fff; border: 2px solid var(--line-strong); }
+.verify-checking { flex-direction: row; justify-content: center; font-size: 1.9rem; font-weight: 700; color: var(--blue); }
+.verify-review { border-color: #f5b94a; background: #fffaf0; }
+.verify-title { margin: 0; display: flex; align-items: center; gap: 0.7rem; font-size: 2rem; font-weight: 800; }
+.verify-title .icon { width: 2.4rem; height: 2.4rem; color: #b26a00; }
+.verify-text { margin: 0; font-size: 1.6rem; line-height: 1.4; text-align: center; color: var(--navy); }
+.verify-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; }
+.verify-actions .btn { min-height: max(52px, 4.6rem); font-size: 1.6rem; }
+.verify-compact { padding: 0.8rem 1rem; gap: 0.6rem; }
+.verify-compact .verify-title { font-size: 1.5rem; }
+.verify-compact .verify-text { font-size: 1.3rem; }
+.verify-compact .verify-actions .btn { font-size: 1.3rem; padding: 0 1rem; min-height: max(48px, 4rem); white-space: normal; }
+.verify-ready-again .vis-card { width: 100%; justify-content: center; }
+.demo-overlay-card { width: min(90rem, calc(100vw - 4rem)); max-height: calc(100vh - 4rem); display: flex; flex-direction: column; gap: 1.2rem; padding: 2rem; background: #fff; }
+.demo-overlay-media { height: min(56vh, 52rem); display: flex; flex-direction: column; }
+
+/* Group lobby */
+.lobby-counts { margin: 0.8rem 0; font-size: 1.5rem; font-weight: 700; color: var(--navy-soft); }
+.lobby-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.8rem; }
+.lobby-slot { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: 0.8rem 1rem; border-radius: var(--radius-sm); background: #fff; border: 1px solid var(--line); }
+.lobby-slot-linked { background: var(--green-soft); border-color: #bfe8cb; }
+.lobby-slot-absent { opacity: 0.6; }
+.lobby-slot-badge {
+  width: 4rem; height: 4rem; border-radius: 50%; background: var(--gradient-primary); color: #fff; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: 800;
+}
+.lobby-slot-name { font-size: 1.8rem; font-weight: 800; }
+.lobby-slot-status { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 1.5rem; font-weight: 700; }
+.lobby-slot-linked .lobby-slot-status { color: var(--green-text); }
+.lobby-full { margin: 1rem 0 0; padding: 1rem 1.2rem; border-radius: var(--radius-sm); background: var(--green-soft); color: var(--green-text); font-size: 1.6rem; font-weight: 700; line-height: 1.35; }
+
+/* Identification & readiness */
+.identify { justify-content: flex-start; gap: 1.2rem; }
+.identify-head { display: flex; flex-direction: column; gap: 0.4rem; }
+.identify-message { display: flex; align-items: center; gap: 1rem; max-width: none; }
+.identify-slots { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.4rem; }
+.identify-slot { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; padding: 1.4rem; }
+.identify-slot-title { margin: 0; display: flex; align-items: center; gap: 1rem; font-size: 2.2rem; font-weight: 800; }
+.readiness { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 0.5rem; }
+.readiness-item { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 1rem; border-radius: 0.8rem; background: #f1f4f8; font-size: 1.5rem; font-weight: 700; color: var(--muted); text-align: left; }
+.readiness-item .icon { width: 2rem; height: 2rem; }
+.readiness-on { background: var(--green-soft); color: var(--green-text); }
+.identify-slot-message { margin: 0; font-size: 1.3rem; color: var(--navy-soft); }
+.identify-actions { display: flex; flex-direction: column; align-items: stretch; gap: 0.6rem; width: 100%; }
+.identify-actions .btn { white-space: normal; }
+.identify-consent { margin: 0; font-size: max(12px, 1.15rem); color: var(--muted); line-height: 1.35; }
+.identify .action-bar { width: calc(100% + 6rem); margin-top: auto; }
+
+/* Group exercise */
+.group-exec {
+  display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 2fr); grid-template-rows: minmax(min-content, 1fr) auto;
+  gap: 1rem 1.8rem; align-items: stretch; padding: 0.6rem 3rem 0; text-align: left;
+}
+.group-exec-demo { display: flex; flex-direction: column; gap: 0.8rem; min-height: 0; }
+.group-exec-media { flex: 1 1 18rem; min-height: 16rem; display: flex; flex-direction: column; }
+.group-exec-steps .step { font-size: 1.3rem; }
+.group-exec-slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1.2rem; align-items: stretch; }
+.group-exec-foot { margin: 0; font-size: 1.4rem; color: var(--navy-soft); }
+.group-exec .action-bar { grid-template-columns: auto minmax(0, 1fr); }
+.group-slot { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 1.2rem 1.4rem; text-align: center; }
+.group-slot-finished { background: rgba(236, 250, 241, 0.95); border-color: #bfe8cb; }
+.group-slot-skipped { background: rgba(246, 247, 249, 0.95); }
+.group-slot-resting { border-color: var(--line-strong); }
+.group-slot-head { width: 100%; display: flex; align-items: center; gap: 1rem; }
+.group-slot-name { margin: 0; font-size: 2.2rem; font-weight: 800; }
+.group-slot-vis { margin-left: auto; }
+.group-slot-set { margin: 0; font-size: 1.8rem; font-weight: 700; }
+.group-slot-count { margin: 0; font-size: clamp(4.5rem, 10vh, 7.5rem); font-weight: 800; line-height: 1; color: var(--blue); font-variant-numeric: tabular-nums; }
+.group-slot-rest { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; }
+.group-slot-status { margin: 0; font-size: 1.4rem; color: var(--navy-soft); font-weight: 600; }
+.group-slot-notice { margin: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem; border-radius: 0.8rem; background: #fff7e6; color: #6b4300; border: 2px solid #f5b94a; font-size: 1.3rem; font-weight: 700; }
+.group-slot-controls { display: flex; gap: 0.8rem; }
+.group-slot-controls .btn { min-width: 8rem; min-height: max(52px, 4.8rem); font-size: 1.8rem; }
+.group-slot-staff { margin-top: auto; font-size: max(12px, 1.15rem); min-height: 44px; }
+.group-summary-row { grid-template-columns: minmax(0, 1fr) auto; }
+.group-summary-slots { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: flex-end; }
+
+/* Navigation (simulation) */
+.screen-center { justify-content: safe center; }
+.nav-screen { gap: 1.2rem; }
+.nav-card .icon-circle { color: var(--blue); }
+.nav-note { margin: 0; font-size: 1.4rem; color: var(--muted); max-width: 48rem; }
+
+@container kiosk (width < 84rem) {
+  .mira2-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "camera" "blocked"; }
+  .group-exec { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+}

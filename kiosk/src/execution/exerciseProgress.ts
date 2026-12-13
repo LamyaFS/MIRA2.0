@@ -13,7 +13,10 @@
 export type ProgressEvent =
   | { type: 'repetition' } // one repetition performed in the current set
   | { type: 'repetition_undo' } // correction: remove one repetition from the current set
-  | { type: 'set_complete' }; // current set finished
+  | { type: 'set_complete' } // current set finished
+  // MIRA 2.0 set verification: the same set is repeated (new attempt); its
+  // repetitions are taken off again. Never emitted when the flag is off.
+  | { type: 'set_reset' };
 
 export interface ExerciseProgress {
   prescribedSets: number;
@@ -48,6 +51,9 @@ export function progressReducer(state: ExerciseProgress, event: ProgressEvent): 
     case 'set_complete':
       if (!setTargetReached(state)) return state;
       return { ...state, setsCompleted: state.setsCompleted + 1, currentSet: state.currentSet + 1, repetitionsInSet: 0 };
+    case 'set_reset':
+      if (state.repetitionsInSet === 0) return state;
+      return { ...state, totalRepetitions: state.totalRepetitions - state.repetitionsInSet, repetitionsInSet: 0 };
   }
 }
 

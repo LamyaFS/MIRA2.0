@@ -20,6 +20,7 @@ export function boutScoreBody(
   setNumber: number,
   boutNumber: number,
   result: BoutResult,
+  setAttemptId?: string, // MIRA 2.0 set verification: the bout is provisional until its attempt is finalized
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     action: 'record_bout_score',
@@ -29,6 +30,7 @@ export function boutScoreBody(
     bout_number: boutNumber,
     scored: result.scored,
   };
+  if (setAttemptId) body.set_attempt_id = setAttemptId;
   if (result.scored) {
     body.model = result.model;
     if (result.model === 'kimore') Object.assign(body, { po: result.po, cf: result.cf });

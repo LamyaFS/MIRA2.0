@@ -10,7 +10,6 @@
 
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 
-import { normalizeRestSeconds } from '../execution/restBetweenSets';
 import { supabase } from '../lib/supabase';
 import type { BoutResult } from '../monitoring/boutAnalysis';
 import {
@@ -21,9 +20,9 @@ import {
   type SaveAttempt,
 } from '../monitoring/boutSave';
 import { parseRobotState, type RobotState } from '../robot/robotState';
+import { isRecord, parseExercise, str } from './sessionParse';
 import type {
   KioskSession,
-  KioskSessionExercise,
   PairSessionRequest,
   PairSessionResponse,
   SessionUpdateRequest,
@@ -32,45 +31,6 @@ import type {
 
 const GENERIC = 'Something went wrong. Please try again.';
 const OFFLINE = 'MIRA is offline. Check the network connection and try again.';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function str(record: Record<string, unknown>, key: string): string {
-  const value = record[key];
-  if (typeof value !== 'string') throw new Error(`Invalid ${key}`);
-  return value;
-}
-
-function num(record: Record<string, unknown>, key: string): number {
-  const value = record[key];
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`Invalid ${key}`);
-  return value;
-}
-
-const EXERCISE_STATUSES = ['pending', 'active', 'completed', 'skipped'] as const;
-
-function parseExercise(value: unknown): KioskSessionExercise {
-  if (!isRecord(value)) throw new Error('Invalid exercise');
-  const status = value.status;
-  if (typeof status !== 'string' || !(EXERCISE_STATUSES as readonly string[]).includes(status)) {
-    throw new Error('Invalid exercise status');
-  }
-  return {
-    sequenceNumber: num(value, 'sequence_number'),
-    code: str(value, 'code'),
-    name: str(value, 'name'),
-    description: str(value, 'description'),
-    instructions: str(value, 'instructions'),
-    prescribedSets: num(value, 'prescribed_sets'),
-    prescribedRepetitions: num(value, 'prescribed_repetitions'),
-    // Older servers do not send it yet: no rest.
-    prescribedRestSeconds: normalizeRestSeconds(value.prescribed_rest_seconds),
-    prescribedInstructions: typeof value.prescribed_instructions === 'string' ? value.prescribed_instructions : null,
-    status: status as KioskSessionExercise['status'],
-  };
-}
 
 function parseSession(value: unknown): KioskSession | null {
   if (value === null || value === undefined) return null;
@@ -113,14 +73,14 @@ export async function fetchMyKioskName(userId: string): Promise<string | null> {
   return isRecord(data) && typeof data.full_name === 'string' ? data.full_name : null;
 }
 
-type InvokeResult =
+export type InvokeResult =
   | { ok: true; data: unknown }
   // status: the HTTP status of an error response; network: no response at all (offline or timed out).
   | { ok: false; message: string; code: string | null; retryAfterSeconds?: number; status?: number; network?: boolean };
 
 // Calls a trusted Edge Function with the kiosk's session token. Edge Functions
 // return deliberately safe, user-facing messages; anything else is generic.
-async function invoke(name: string, body: Record<string, unknown>, timeout?: number): Promise<InvokeResult> {
+export async function invoke(name: string, body: Record<string, unknown>, timeout?: number): Promise<InvokeResult> {
   try {
     const { data, error } = await supabase.functions.invoke(name, { body, ...(timeout ? { timeout } : {}) });
     if (!error) return { ok: true, data };
@@ -246,6 +206,25 @@ export async function recordBoutScore(
     if (r.ok) {
       return { ok: true, already: isRecord(r.data) && r.data.already === true };
     }
+    return { ok: false, status: r.status ?? null, code: r.code, network: r.network === true };
+  });
+}
+
+// MIRA 2.0 set verification: the same save with the bout's set attempt
+// (record_bout_score set_attempt_id). The bout stays provisional until
+// finalize_set_attempt accepts or rejects it.
+export async function recordAttemptBoutScore(
+  sessionId: string,
+  sequenceNumber: number,
+  setNumber: number,
+  boutNumber: number,
+  result: BoutResult,
+  setAttemptId?: string,
+): Promise<BoutSaveOutcome> {
+  const body = boutScoreBody(sessionId, sequenceNumber, setNumber, boutNumber, result, setAttemptId);
+  return saveWithRetries(async (): Promise<SaveAttempt> => {
+    const r = await invoke('kiosk-session', body, SAVE_TIMEOUT_MS);
+    if (r.ok) return { ok: true, already: isRecord(r.data) && r.data.already === true };
     return { ok: false, status: r.status ?? null, code: r.code, network: r.network === true };
   });
 }

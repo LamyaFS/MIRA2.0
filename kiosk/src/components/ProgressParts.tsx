@@ -6,6 +6,9 @@ import { CURRENT_PROGRESS_SOURCE, PROGRESS_SOURCE_LABELS, type ProgressSource } 
 import { summarizeScores, type ScoredBout } from '../execution/aiScores';
 import { MOVEMENT_QUALITY } from '../execution/exerciseResults';
 import { Icon } from './Icon';
+import { scoresUnavailable, SCORES_UNAVAILABLE_TEXT } from '../mira2/scoring';
+import { useMira2Api } from '../mira2/context';
+import { useScoringAvailable } from '../mira2/useScoringAvailable';
 
 export function SourceTag({ source = CURRENT_PROGRESS_SOURCE }: { source?: ProgressSource }) {
   return (
@@ -48,9 +51,26 @@ export function MovementQualityCard({ variant }: { variant: 'live' | 'result' })
   );
 }
 
+// With no scorer installed (/v1/health "scoring": false, or every bout
+// "unavailable") the card says so calmly: never 0, never a placeholder number.
 export function AiScoreCard({ items, variant }: { items: readonly ScoredBout[]; variant: 'live' | 'result' }) {
   const summary = summarizeScores(items);
   const live = variant === 'live';
+  const scoringAvailable = useScoringAvailable(useMira2Api(), live);
+  if (summary.scored === 0 && scoresUnavailable(scoringAvailable, items.map((i) => i.result))) {
+    return (
+      <section className="card quality-card ai-score" aria-labelledby={`ai-score-${variant}`}>
+        <h2 id={`ai-score-${variant}`} className="quality-title">
+          <span className="icon-circle icon-circle-sm quality-icon">
+            <Icon name="heartPulse" />
+          </span>
+          AI movement score
+          <span className="quality-status">Not available</span>
+        </h2>
+        <p className="quality-text">{SCORES_UNAVAILABLE_TEXT}</p>
+      </section>
+    );
+  }
   return (
     <section className="card quality-card ai-score" aria-labelledby={`ai-score-${variant}`}>
       <h2 id={`ai-score-${variant}`} className="quality-title">

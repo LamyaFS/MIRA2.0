@@ -1,0 +1,214 @@
+// Camera source selection (pure; cameras.test.ts). GET /v1/cameras and
+// POST /v1/camera (docs/mira2/CONTRACT.md section 2), parsed strictly: anything
+// unexpected means "camera status unknown" (null).
+// Rules:
+// * The last choice is remembered (localStorage) but never applied silently:
+//   the kiosk only switches when staff tap a source, and it checks that the
+//   chosen source is available and running before a session starts.
+// * Switching is refused while a set is active (service 409 set_active; the
+//   kiosk also disables the buttons).
+// * Webcam (RGB only): no movement scores and no exercise recognition; camera
+//   counting only for the exercises the service lists in repCounting.
+
+import { isFiniteNumber, isRecord, type PoseClient } from '../mira2/poseClient.ts';
+import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
+
+export const CAMERA_SOURCES = ['kinect_v2', 'webcam'] as const;
+export type CameraSourceId = (typeof CAMERA_SOURCES)[number];
+export type CameraState = 'stopped' | 'starting' | 'running' | 'failed';
+const STATES: readonly string[] = ['stopped', 'starting', 'running', 'failed'];
+
+export interface CameraSource {
+  id: CameraSourceId;
+  available: boolean;
+  depth: boolean;
+  label: string;
+  index: number | null;
+}
+
+export interface CameraCapabilities {
+  depth: boolean;
+  exerciseRecognition: boolean;
+  scoring: boolean;
+  repCounting: ExerciseCode[];
+}
+
+export interface CameraStatus {
+  active: CameraSourceId | null;
+  state: CameraState;
+  error: string | null;
+  sources: CameraSource[];
+  capabilities: CameraCapabilities;
+}
+
+export const isCameraSource = (v: unknown): v is CameraSourceId => (CAMERA_SOURCES as readonly unknown[]).includes(v);
+
+export function parseCameras(value: unknown): CameraStatus | null {
+  if (!isRecord(value) || value.v !== 1) return null;
+  if (value.active !== null && !isCameraSource(value.active)) return null;
+  if (typeof value.state !== 'string' || !STATES.includes(value.state)) return null;
+  if (value.error !== null && value.error !== undefined && typeof value.error !== 'string') return null;
+  if (!Array.isArray(value.sources)) return null;
+  const sources: CameraSource[] = [];
+  for (const s of value.sources) {
+    if (!isRecord(s) || !isCameraSource(s.id) || typeof s.available !== 'boolean' || typeof s.depth !== 'boolean') return null;
+    if (typeof s.label !== 'string') return null;
+    if (sources.some((known) => known.id === s.id)) return null;
+    sources.push({ id: s.id, available: s.available, depth: s.depth, label: s.label, index: isFiniteNumber(s.index) ? s.index : null });
+  }
+  const c = value.capabilities;
+  if (!isRecord(c) || typeof c.depth !== 'boolean' || typeof c.exerciseRecognition !== 'boolean' || typeof c.scoring !== 'boolean') return null;
+  if (!Array.isArray(c.repCounting) || !c.repCounting.every((code) => (EXERCISE_CODES as readonly unknown[]).includes(code))) return null;
+  return {
+    active: value.active,
+    state: value.state as CameraState,
+    error: typeof value.error === 'string' ? value.error : null,
+    sources,
+    capabilities: {
+      depth: c.depth,
+      exerciseRecognition: c.exerciseRecognition,
+      scoring: c.scoring,
+      repCounting: [...new Set(c.repCounting as ExerciseCode[])],
+    },
+  };
+}
+
+// ---------------------------------------------------------------- texts
+
+export const SOURCE_NAMES: Record<CameraSourceId, string> = {
+  kinect_v2: 'Kinect v2 — RGB and depth',
+  webcam: 'Laptop camera — RGB only',
+};
+
+const ERROR_TEXT: Record<string, string> = {
+  kinect_not_found: 'The Kinect v2 was not found. Check that it is plugged in and powered.',
+  webcam_not_found: 'The laptop camera was not found.',
+};
+
+export function cameraErrorText(error: string | null): string | null {
+  if (!error) return null;
+  return ERROR_TEXT[error] ?? 'The camera could not be started.';
+}
+
+// What a source can and cannot do, in plain words (shown on the camera card).
+export function capabilityText(status: Pick<CameraStatus, 'active' | 'capabilities'>): string {
+  if (status.active === null) return 'No camera is running.';
+  const c = status.capabilities;
+  if (status.active === 'webcam' || !c.depth) {
+    return 'Laptop camera: movement scores and exercise recognition are not available. Repetitions are counted by camera only for some exercises.';
+  }
+  const missing: string[] = [];
+  if (!c.exerciseRecognition) missing.push('exercise recognition');
+  if (!c.scoring) missing.push('movement scores');
+  return missing.length === 0
+    ? 'Kinect v2: repetition counting, exercise recognition and movement scores are available.'
+    : `Kinect v2: ${missing.join(' and ')} not available right now.`;
+}
+
+// 'full': depth + recognition (sets are verified); 'limited': RGB only (no
+// recognition, no scores; finalized as unverified_manual / no_depth);
+// 'manual': no camera information at all.
+export type AssessmentMode = 'full' | 'limited' | 'manual';
+
+export function assessmentMode(status: CameraStatus | null): AssessmentMode {
+  if (!status || status.state !== 'running' || status.active === null) return 'manual';
+  return status.capabilities.depth && status.capabilities.exerciseRecognition ? 'full' : 'limited';
+}
+
+export function cameraCounts(status: CameraStatus | null, code: string): boolean {
+  return status !== null && status.state === 'running' && (status.capabilities.repCounting as string[]).includes(code);
+}
+
+// ---------------------------------------------------------- selection rules
+
+export const CAMERA_STORAGE_KEY = 'mira2.cameraSource';
+
+export interface KeyValueStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function rememberedSource(store: KeyValueStore | null): CameraSourceId | null {
+  try {
+    const value = store?.getItem(CAMERA_STORAGE_KEY) ?? null;
+    return isCameraSource(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberSource(store: KeyValueStore | null, source: CameraSourceId): void {
+  try {
+    store?.setItem(CAMERA_STORAGE_KEY, source);
+  } catch {
+    // private mode / storage full: the choice is simply not remembered
+  }
+}
+
+// May staff switch to `target` now? (Never during an active set.)
+export function canSwitch(
+  status: CameraStatus | null,
+  target: CameraSourceId,
+  setActive: boolean,
+): { ok: true } | { ok: false; reason: 'set_active' | 'unavailable' | 'unknown' | 'already' | 'starting' } {
+  if (setActive) return { ok: false, reason: 'set_active' };
+  if (!status) return { ok: false, reason: 'unknown' };
+  if (status.state === 'starting') return { ok: false, reason: 'starting' };
+  const source = status.sources.find((s) => s.id === target);
+  if (!source || !source.available) return { ok: false, reason: 'unavailable' };
+  if (status.active === target && status.state === 'running') return { ok: false, reason: 'already' };
+  return { ok: true };
+}
+
+export type StartCheck =
+  | { ok: true; notice: string | null }
+  | { ok: false; message: string };
+
+// Checked before a session starts. The camera is never switched here: a
+// mismatch with the remembered choice is only reported.
+// * Service unreachable: sessions still run (repetitions counted by hand).
+// * Service reachable but no camera running: choose a camera first.
+export function checkBeforeStart(status: CameraStatus | null, reachable: boolean, remembered: CameraSourceId | null): StartCheck {
+  if (!reachable) {
+    return { ok: true, notice: 'The camera service is not available. Repetitions can be counted by hand.' };
+  }
+  if (!status) return { ok: true, notice: 'Camera status unknown. Repetitions can be counted by hand.' };
+  if (status.state === 'starting') return { ok: false, message: 'The camera is starting. Please wait a moment.' };
+  if (status.state !== 'running' || status.active === null) {
+    return { ok: false, message: cameraErrorText(status.error) ?? 'No camera is running. Choose a camera first.' };
+  }
+  if (remembered && remembered !== status.active) {
+    const rememberedSource = status.sources.find((s) => s.id === remembered);
+    const why = rememberedSource && !rememberedSource.available ? ' (it is not available now)' : '';
+    return { ok: true, notice: `MIRA is using the ${SOURCE_NAMES[status.active]}. Last time you chose the ${SOURCE_NAMES[remembered]}${why}.` };
+  }
+  return { ok: true, notice: null };
+}
+
+// ------------------------------------------------------------------ client
+
+export type SelectResult =
+  | { ok: true; status: CameraStatus }
+  | { ok: false; reason: 'set_active' | 'unreachable' | 'refused' | 'invalid' };
+
+export async function fetchCameras(client: PoseClient): Promise<{ reachable: boolean; status: CameraStatus | null }> {
+  const r = await client.get('/v1/cameras');
+  if (r.status === 0) return { reachable: false, status: null };
+  return { reachable: true, status: r.status === 200 ? parseCameras(r.body) : null };
+}
+
+export async function selectCamera(client: PoseClient, source: CameraSourceId): Promise<SelectResult> {
+  const r = await client.post('/v1/camera', { source }, 15_000);
+  if (r.status === 0) return { ok: false, reason: 'unreachable' };
+  if (r.status === 409 && isRecord(r.body) && r.body.code === 'set_active') return { ok: false, reason: 'set_active' };
+  if (r.status !== 200) return { ok: false, reason: 'refused' };
+  const status = parseCameras(r.body);
+  return status ? { ok: true, status } : { ok: false, reason: 'invalid' };
+}
+
+export const SELECT_FAILURE_TEXT: Record<Exclude<SelectResult, { ok: true }>['reason'], string> = {
+  set_active: 'The camera cannot be changed while an exercise set is running.',
+  unreachable: 'The camera service is not available.',
+  refused: 'The camera could not be changed. Please try again.',
+  invalid: 'The camera service gave an unexpected answer.',
+};

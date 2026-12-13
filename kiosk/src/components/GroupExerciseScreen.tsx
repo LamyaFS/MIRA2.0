@@ -1,0 +1,439 @@
+// Group exercise screen: the same exercise for everyone (demonstration and
+// instructions), one progress card per slot. Each slot moves at its own pace,
+// with its own rest timer and its own end-of-set check; the group moves on
+// when every slot finished or was skipped by staff (admin PIN).
+// * Counts: GET /v1/participants per slot (increase since the set start), with
+//   -1 / +1 per slot. Without the camera: +1 taps only.
+// * Bouts: every 5 counted repetitions per slot -> /v1/bout/<slot>/... ->
+//   record_bout_score for that member's session (with its set attempt). A
+//   different exercise gives a calm reminder on that card (one warning gate
+//   per slot). No scores are ever shown or spoken on this shared screen.
+// * Server: kiosk-session start/complete/skip_exercise per member session_id.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { setTargetReached } from '../execution/exerciseProgress';
+import { secondsLeft } from '../execution/restBetweenSets';
+import { analyzeSlotBout } from '../group/groupBouts';
+import {
+  addRepetitions,
+  beginCheck,
+  completeSet,
+  correct,
+  endRest,
+  groupExerciseDone,
+  repeatSet,
+  skipSlot,
+  slotCompletionValues,
+  slotRun,
+  startGroupExercise,
+  tickRests,
+  toReview,
+  type GroupExerciseRun,
+} from '../group/groupFlow';
+import type { GroupMemberSession } from '../group/lobby';
+import { INITIAL_SLOT_REPS, observeSlotReps, rebaselineSlot, type SlotRepsState } from '../group/slotReps';
+import { useParticipants } from '../identity/useParticipants';
+import { INITIAL_TRACKER, observeVisibility, visibilityView, type VisibilityTracker, type VisibilityView } from '../identity/visibility';
+import { exerciseTitle } from '../lib/format';
+import { instructionSteps } from '../lib/videoMedia';
+import type { Mira2Api } from '../mira2/api';
+import type { Mira2Flags } from '../mira2/flags';
+import type { Slot } from '../mira2/poseClient';
+import { boutWarningText, observeRepetitions, startBouts, WarningGate, type BoutTracker } from '../monitoring/bouts';
+import { monitorConfig } from '../monitoring/env';
+import { browserSpeechEngine, SpokenGuidanceController } from '../speech/spokenGuidance';
+import type { KioskSessionExercise } from '../types';
+import { verifierDeps } from '../verification/deps';
+import { SlotVerifier } from '../verification/slotVerifier';
+import type { SetVerification } from '../verification/verify';
+import { DemoOverlay } from './DemoOverlay';
+import { ExerciseVideo } from './ExerciseVideo';
+import { GroupSlotCard } from './GroupSlotCard';
+import { Icon } from './Icon';
+import { StaffPin } from './StaffPin';
+
+export interface SlotOutcome {
+  status: 'completed' | 'skipped';
+  setsCompleted: number;
+  repetitionsCompleted: number;
+}
+
+interface Props {
+  api: Mira2Api;
+  flags: Mira2Flags;
+  exercise: KioskSessionExercise; // the shared plan entry
+  index: number;
+  total: number;
+  members: GroupMemberSession[];
+  labels: Record<Slot, string>;
+  manual: boolean; // no camera identification: count by hand
+  onDone: (outcomes: Partial<Record<Slot, SlotOutcome>>) => void;
+  onEnd: () => void;
+}
+
+const NOTICE_MS = 10_000;
+const clock = () => Date.now(); // event handlers only
+
+export function GroupExerciseScreen({ api, flags, exercise, index, total, members, labels, manual, onDone, onEnd }: Props) {
+  const slots = members.map((m) => m.slot);
+  const [run, setRunState] = useState<GroupExerciseRun>(() => startGroupExercise(slots, exercise, Date.now()));
+  const runRef = useRef(run);
+  const setRun = useCallback((next: GroupExerciseRun) => {
+    runRef.current = next;
+    setRunState(next);
+  }, []);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [visViews, setVisViews] = useState<Partial<Record<Slot, VisibilityView>>>({});
+  const [boutsOn] = useState(() => monitorConfig().bouts);
+  const [verifyStates, setVerifyStates] = useState<Partial<Record<Slot, SetVerification>>>({});
+  const [verifiers] = useState(() => {
+    const map = new Map<Slot, SlotVerifier>();
+    if (!flags.setVerification) return map;
+    const deps = verifierDeps(api);
+    for (const m of members) {
+      map.set(
+        m.slot,
+        new SlotVerifier(
+          { slot: m.slot, sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber, exerciseCode: exercise.code, maxRetries: flags.maxRetries },
+          deps,
+          (state) => setVerifyStates((all) => ({ ...all, [m.slot]: state })),
+        ),
+      );
+    }
+    return map;
+  });
+  const [errors, setErrors] = useState<Partial<Record<Slot, string>>>({});
+  const [checkText, setCheckText] = useState<Partial<Record<Slot, string>>>({});
+  const [notices, setNotices] = useState<Partial<Record<Slot, { text: string; sinceMs: number }>>>({});
+  const [busy, setBusy] = useState<Partial<Record<Slot, boolean>>>({});
+  const [staffSkip, setStaffSkip] = useState<Slot | null>(null);
+  const [demo, setDemo] = useState(false);
+  const [voice] = useState(() => new SpokenGuidanceController(browserSpeechEngine(), () => undefined));
+  const repsRef = useRef<Partial<Record<Slot, SlotRepsState>>>({});
+  const boutRef = useRef<Partial<Record<Slot, BoutTracker>>>({});
+  const visRef = useRef<Partial<Record<Slot, VisibilityTracker>>>({});
+  const [gates] = useState(() => new Map(slots.map((s) => [s, new WarningGate()])));
+  const outcomes = useRef<Partial<Record<Slot, SlotOutcome>>>({});
+  const chains = useRef<Partial<Record<Slot, Promise<unknown>>>>({});
+  const mounted = useRef(true);
+  const participants = useParticipants(api, !manual);
+  const member = (slot: Slot) => members.find((m) => m.slot === slot)!;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      voice.stop();
+    };
+  }, [voice]);
+
+  // One server call at a time per member session.
+  const serverCall = useCallback(
+    (slot: Slot, call: () => Promise<{ ok: boolean; message?: string }>) => {
+      const next = (chains.current[slot] ?? Promise.resolve()).then(async () => {
+        const r = await call().catch(() => ({ ok: false, message: 'MIRA could not save this. It will try again.' }));
+        if (!mounted.current) return r;
+        setErrors((all) => ({ ...all, [slot]: r.ok ? undefined : (r.message ?? 'Not saved.') }));
+        return r;
+      });
+      chains.current[slot] = next;
+      return next;
+    },
+    [],
+  );
+
+  // A slot's set starts: counting baseline, bouts and (verification) a new attempt.
+  const startSlotSet = useCallback(
+    (slot: Slot, setNumber: number) => {
+      const now = Date.now();
+      repsRef.current[slot] = rebaselineSlot(repsRef.current[slot] ?? INITIAL_SLOT_REPS);
+      boutRef.current[slot] = startBouts(setNumber, now);
+      void verifiers.get(slot)?.startSet(setNumber);
+    },
+    [verifiers],
+  );
+
+  // Start: start_exercise for every member, then set 1 for every slot.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const m of members) {
+        void serverCall(m.slot, () => api.updateSession({ action: 'start_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber }));
+        startSlotSet(m.slot, 1);
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      for (const m of members) {
+        const s = slotRun(runRef.current, m.slot);
+        verifiers.get(m.slot)?.cancel(s?.progress.repetitionsInSet ?? 0);
+      }
+    };
+  }, [api, exercise.sequenceNumber, members, serverCall, startSlotSet, verifiers]);
+
+  const sendBout = useCallback(
+    (slot: Slot, bout: { setNumber: number; boutNumber: number; startMs: number; endMs: number }) => {
+      if (!boutsOn) return;
+      const m = members.find((x) => x.slot === slot);
+      if (!m) return;
+      const verifier = verifiers.get(slot);
+      const key = verifier?.currentKey() ?? null;
+      const analysis = analyzeSlotBout(api.pose, { code: exercise.code, slot }, bout.startMs, bout.endMs);
+      if (verifier && key) verifier.addBoutCheck(key, analysis.then((r) => r.check));
+      const save = analysis.then(async (result) => {
+        if (verifier && key) verifier.noteBoutResult(key, result);
+        if (result.check.result === 'different_exercise' && mounted.current && gates.get(slot)?.allow(Date.now(), bout.startMs)) {
+          const text = boutWarningText(exercise.name);
+          setNotices((all) => ({ ...all, [slot]: { text, sinceMs: Date.now() } }));
+          voice.speak([`${labels[slot]}. ${text}`]);
+        }
+        const attemptId = verifier && key ? await verifier.attemptIdFor(key) : undefined;
+        if (verifier && !attemptId) return; // saved only with its attempt
+        await api.recordBoutScore(m.sessionId, exercise.sequenceNumber, bout.setNumber, bout.boutNumber, result, attemptId ?? undefined);
+      });
+      if (verifier && key) verifier.addBoutSave(key, save);
+      void save.catch(() => undefined);
+    },
+    [api, boutsOn, exercise, gates, labels, verifiers, voice, members],
+  );
+
+  const trackBouts = useCallback(
+    (slot: Slot, next: GroupExerciseRun) => {
+      const s = slotRun(next, slot);
+      const tracker = boutRef.current[slot];
+      if (!s || !tracker) return;
+      const observed = observeRepetitions(tracker, s.progress.repetitionsInSet, Date.now());
+      boutRef.current[slot] = observed.tracker;
+      observed.bouts.forEach((b) => sendBout(slot, b));
+    },
+    [sendBout],
+  );
+
+  // Camera counts and visibility from /v1/participants.
+  useEffect(() => {
+    const state = participants.state;
+    const now = Date.now();
+    let next = runRef.current;
+    for (const s of next.slots) {
+      const p = state?.slots.find((x) => x.slot === s.slot) ?? null;
+      visRef.current[s.slot] = observeVisibility(
+        visRef.current[s.slot] ?? INITIAL_TRACKER,
+        p ? { visibility: p.visibility, tracking: p.tracking, readyForSeconds: p.readyForSeconds } : null,
+        now,
+        s.phase === 'resting',
+      );
+      if (!p) continue;
+      const counting = s.phase === 'exercising' && !setTargetReached(s.progress) && p.identity === 'identified';
+      const observed = observeSlotReps(repsRef.current[s.slot] ?? INITIAL_SLOT_REPS, p.reps[exercise.code as keyof typeof p.reps], p.repsEpoch, counting);
+      repsRef.current[s.slot] = observed.state;
+      if (observed.newReps > 0) {
+        next = addRepetitions(next, s.slot, observed.newReps);
+        trackBouts(s.slot, next);
+      }
+    }
+    if (next !== runRef.current) setRun(next);
+  }, [participants.state, exercise.code, setRun, trackBouts]);
+
+  // Rest timers, notices, and moving on once everyone is done.
+  const doneSent = useRef(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      setVisViews(
+        Object.fromEntries(
+          runRef.current.slots.flatMap((s) => {
+            const tracker = visRef.current[s.slot];
+            return tracker ? [[s.slot, visibilityView(tracker, now, 'live', s.phase === 'resting')]] : [];
+          }),
+        ),
+      );
+      const { run: next, started } = tickRests(runRef.current, now);
+      if (started.length > 0) {
+        setRun(next);
+        for (const slot of started) startSlotSet(slot, slotRun(next, slot)!.progress.currentSet);
+        voice.speak(started.map((slot) => `${labels[slot]}, next set.`));
+      }
+      setNotices((all) => {
+        const keep = Object.fromEntries(Object.entries(all).filter(([, n]) => n && now - n.sinceMs < NOTICE_MS));
+        return Object.keys(keep).length === Object.keys(all).length ? all : keep;
+      });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [labels, setRun, startSlotSet, voice]);
+
+  useEffect(() => {
+    if (!groupExerciseDone(run) || doneSent.current) return;
+    doneSent.current = true;
+    void Promise.all(Object.values(chains.current)).then(() => mounted.current && onDone(outcomes.current));
+  }, [run, onDone]);
+
+  // ------------------------------------------------------------ actions
+
+  const afterSetAccepted = (slot: Slot) => {
+    verifiers.get(slot)?.settle();
+    const setNumber = slotRun(runRef.current, slot)!.progress.currentSet;
+    const next = completeSet(runRef.current, slot, clock());
+    setRun(next);
+    const s = slotRun(next, slot)!;
+    if (s.phase === 'finished') {
+      const values = slotCompletionValues(s);
+      outcomes.current[slot] = { status: 'completed', ...values };
+      const m = member(slot);
+      void serverCall(slot, () => api.updateSession({ action: 'complete_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber, ...values }));
+      voice.speak([`${labels[slot]}, well done. You finished this exercise.`]);
+    } else if (s.phase === 'exercising') {
+      startSlotSet(slot, s.progress.currentSet);
+    } else if (s.phase === 'resting') {
+      voice.speak([`${labels[slot]}, set ${setNumber} complete. Rest now.`]);
+    }
+  }
+
+  const completeSlotSet = async (slot: Slot) => {
+    const s = slotRun(runRef.current, slot);
+    if (!s || s.phase !== 'exercising' || busy[slot]) return;
+    const verifier = verifiers.get(slot);
+    if (!verifier) {
+      afterSetAccepted(slot);
+      return;
+    }
+    setRun(beginCheck(runRef.current, slot));
+    setBusy((b) => ({ ...b, [slot]: true }));
+    const setNumber = s.progress.currentSet;
+    const outcome = await verifier.complete(s.progress.repetitionsInSet);
+    setBusy((b) => ({ ...b, [slot]: false }));
+    if (!mounted.current) return;
+    if (outcome.kind === 'review') {
+      setRun(toReview(runRef.current, slot));
+      return;
+    }
+    if (outcome.kind === 'ignored' && verifier.state.phase.kind !== 'idle') return;
+    setCheckText((t) => ({ ...t, [slot]: outcome.outcome === 'verified' ? `Set ${setNumber} checked` : `Set ${setNumber} not checked` }));
+    afterSetAccepted(slot);
+  }
+
+  const repeatSlotSet = async (slot: Slot) => {
+    const verifier = verifiers.get(slot);
+    if (!verifier || !(await verifier.repeat())) return;
+    if (!mounted.current) return;
+    const next = repeatSet(runRef.current, slot, clock());
+    setRun(next);
+    repsRef.current[slot] = rebaselineSlot(repsRef.current[slot] ?? INITIAL_SLOT_REPS);
+    boutRef.current[slot] = startBouts(slotRun(next, slot)!.progress.currentSet, clock());
+    setCheckText((t) => ({ ...t, [slot]: undefined }));
+  }
+
+  const continueSlot = (slot: Slot) => {
+    const verifier = verifiers.get(slot);
+    if (!verifier?.continueWithoutScore()) return;
+    const setNumber = slotRun(runRef.current, slot)!.progress.currentSet;
+    setCheckText((t) => ({ ...t, [slot]: `Set ${setNumber} not scored` }));
+    afterSetAccepted(slot);
+  }
+
+  const skipRest = (slot: Slot) => {
+    const next = endRest(runRef.current, slot, clock());
+    if (next === runRef.current) return;
+    setRun(next);
+    startSlotSet(slot, slotRun(next, slot)!.progress.currentSet);
+  }
+
+  const correctSlot = (slot: Slot, delta: 1 | -1) => {
+    const next = correct(runRef.current, slot, delta);
+    if (next === runRef.current) return;
+    setRun(next);
+    trackBouts(slot, next);
+  }
+
+  const staffSkipSlot = (slot: Slot) => {
+    setStaffSkip(null);
+    const s = slotRun(runRef.current, slot);
+    if (!s || s.phase === 'finished' || s.phase === 'skipped') return;
+    verifiers.get(slot)?.cancel(s.progress.repetitionsInSet);
+    setRun(skipSlot(runRef.current, slot));
+    outcomes.current[slot] = { status: 'skipped', setsCompleted: s.progress.setsCompleted, repetitionsCompleted: s.progress.totalRepetitions };
+    const m = member(slot);
+    void serverCall(slot, () => api.updateSession({ action: 'skip_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber }));
+  }
+
+  const trackingText = (slot: Slot): string => {
+    if (manual) return 'Count by hand';
+    const p = participants.state?.slots.find((x) => x.slot === slot);
+    if (!p) return 'Camera not available — count by hand';
+    if (p.identity !== 'identified') return 'Not recognised — count by hand';
+    if (p.tracking === 'lost') return 'MIRA cannot see you';
+    if (p.tracking === 'uncertain') return 'Please spread out a little';
+    return 'MIRA is counting';
+  };
+
+  const steps = instructionSteps(exercise.instructions).slice(0, 4);
+
+  return (
+    <main className="screen group-exec">
+      {demo ? <DemoOverlay code={exercise.code} name={exerciseTitle(exercise)} onClose={() => setDemo(false)} /> : null}
+      <section className="group-exec-demo">
+        <header>
+          <p className="exercise-count">
+            Exercise {index} of {total} · everyone together
+          </p>
+          <h1 className="exercise-heading exercise-heading-lg">{exerciseTitle(exercise)}</h1>
+        </header>
+        <div className="group-exec-media">
+          <ExerciseVideo key={exercise.code} code={exercise.code} name={exerciseTitle(exercise)} />
+        </div>
+        {steps.length > 0 ? (
+          <ol className="steps group-exec-steps">
+            {steps.map((step, i) => (
+              <li key={i} className="step">
+                {step}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </section>
+
+      <ul className={`group-exec-slots group-exec-slots-${run.slots.length}`}>
+        {run.slots.map((s) => {
+          const vis = flags.jointVisibility && !manual ? (visViews[s.slot] ?? null) : null;
+          const verify = verifyStates[s.slot] ?? null;
+          return (
+            <GroupSlotCard
+              key={s.slot}
+              run={s}
+              label={labels[s.slot]}
+              exerciseCode={exercise.code}
+              restLeft={s.restEndsAtMs ? secondsLeft(s.restEndsAtMs, nowMs) : 0}
+              vis={vis}
+              tracking={trackingText(s.slot)}
+              checkText={checkText[s.slot] ?? null}
+              notice={notices[s.slot]?.text ?? null}
+              error={errors[s.slot] ?? null}
+              verify={verify}
+              canRepeat={verifiers.get(s.slot)?.canRepeat() ?? false}
+              busy={busy[s.slot] === true}
+              onAdd={() => correctSlot(s.slot, 1)}
+              onRemove={() => correctSlot(s.slot, -1)}
+              onCompleteSet={() => void completeSlotSet(s.slot)}
+              onSkipRest={() => skipRest(s.slot)}
+              onRepeat={() => void repeatSlotSet(s.slot)}
+              onWatchDemo={() => setDemo(true)}
+              onContinue={() => continueSlot(s.slot)}
+              onStaffSkip={() => setStaffSkip(s.slot)}
+            />
+          );
+        })}
+      </ul>
+
+      <footer className="action-bar">
+        <button className="btn btn-outline btn-lg action-secondary" onClick={onEnd}>
+          <Icon name="xCircle" /> End Session
+        </button>
+        <p className="group-exec-foot">Each person moves at their own pace. We continue when everyone has finished.</p>
+      </footer>
+
+      {staffSkip ? (
+        <StaffPin purpose={`skipping this exercise for ${labels[staffSkip]}`} onConfirmed={() => staffSkipSlot(staffSkip)} onCancel={() => setStaffSkip(null)} />
+      ) : null}
+    </main>
+  );
+}

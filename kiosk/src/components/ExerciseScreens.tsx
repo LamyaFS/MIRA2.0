@@ -50,6 +50,16 @@ import { MonitorNotice } from './MonitorNotice';
 import type { ScoredBout } from '../execution/aiScores';
 import { AiScoreCard, MovementQualityCard, SourceTag, Tally } from './ProgressParts';
 import { SpokenGuidance } from './SpokenGuidance';
+import { useSlotVisibility } from '../identity/useSlotVisibility';
+import { useMira2Api } from '../mira2/context';
+import { mira2Flags } from '../mira2/env';
+import { useLiveVerification } from '../verification/useLiveVerification';
+import { DemoOverlay } from './DemoOverlay';
+import { VerificationPanel } from './VerificationPanel';
+import { VisibilityCard } from './VisibilityCard';
+import { VisibilityFigure } from './VisibilityFigure';
+
+const clock = () => Date.now(); // event handlers only
 
 interface Position {
   index: number; // 1-based position in the session
@@ -100,6 +110,9 @@ export function PrepareScreen({ exercise, index, total, busy, error, onBegin, on
   const segments = useMemo(() => buildSpokenSegments(exercise), [exercise]);
   const speech = useSpokenGuidance(segments);
   const [scrollRef, moreBelow] = useMoreBelow<HTMLDivElement>();
+  // MIRA 2.0 (VITE_MIRA_JOINT_VISIBILITY_ENABLED): "Can MIRA see you?" figure. Guidance only.
+  const mira2 = mira2Flags();
+  const vis = useSlotVisibility(useMira2Api(), mira2.jointVisibility, 'prepare');
   // Any navigation action silences guidance first (unmount also stops it).
   const withSilence = (action: () => void) => () => {
     speech.stop();
@@ -136,6 +149,9 @@ export function PrepareScreen({ exercise, index, total, busy, error, onBegin, on
 
       <section className="card prep-info" aria-label={`${exerciseTitle(exercise)}: ${dose(exercise)}`}>
         <DoseTiles exercise={exercise} />
+        {mira2.jointVisibility ? (
+          <VisibilityCard visibility={vis.visibility} ready={vis.ready} hint={vis.hint} stale={vis.stale} title="Can MIRA see you?" />
+        ) : null}
         <div ref={scrollRef} className={`prep-scroll ${moreBelow ? 'prep-scroll-more' : ''}`}>
           {steps.length > 0 ? (
             <>
@@ -261,6 +277,11 @@ interface ExecuteProps extends Position, SecondaryActions {
   // Bouts (VITE_MIRA_BOUTS_ENABLED; monitoring/bouts.ts): called with each
   // analysed bout of 5 repetitions; the runner saves it for the therapist.
   onBoutResult?: (bout: Bout, result: BoutResult) => void;
+  // MIRA 2.0 set verification: the same, saved with the bout's set attempt;
+  // the returned promise is the save (the attempt is finalized after it).
+  onAttemptBoutResult?: (bout: Bout, result: BoutResult, setAttemptId: string) => Promise<unknown>;
+  // The session (MIRA 2.0 set verification: start_set_attempt / finalize_set_attempt).
+  sessionId?: string;
   scores?: readonly ScoredBout[];
   lastBout?: { bout: Bout; result: BoutResult; save?: BoutSaveOutcome | 'saving' } | null; // debug overlay only (testing)
   // `source` is shown on the results screen only; it is never sent to the server.
@@ -277,8 +298,10 @@ export function ExecuteScreen({
   onSkip,
   onEnd,
   onBoutResult,
+  onAttemptBoutResult,
   scores = [],
   lastBout = null,
+  sessionId,
 }: ExecuteProps) {
   const [progress, dispatch] = useReducer(
     progressReducer,
@@ -307,6 +330,26 @@ export function ExecuteScreen({
   const [cues] = useState(() => new SpokenGuidanceController(browserSpeechEngine(), () => undefined));
   const [scoreVoice] = useState(() => browserSpeechEngine());
   useEffect(() => () => cues.stop(), [cues]); // leaving the screen silences the cues
+
+  // MIRA 2.0 end-of-set verification (VITE_MIRA_SET_VERIFICATION_ENABLED; off =
+  // MIRA behaviour). Slot A. Complete Set is checked first; a set that did not
+  // look like the exercise can be repeated (same set, new attempt), the
+  // demonstration watched, or the set continued without a score.
+  const mira2 = mira2Flags();
+  const api = useMira2Api();
+  const [awaitingRepeat, setAwaitingRepeat] = useState(false); // readiness shown again before a repeated set
+  const [showDemo, setShowDemo] = useState(false);
+  const live2 = useLiveVerification({
+    enabled: mira2.setVerification,
+    api,
+    sessionId,
+    exercise,
+    maxRetries: mira2.maxRetries,
+    progress,
+    resting,
+  });
+  const { verifier, state: verifyState, phase: verifyPhase } = live2;
+  const verifying = verifyPhase === 'checking' || verifyPhase === 'review' || awaitingRepeat;
 
   // Camera repetition counting (off unless VITE_MIRA_REP_COUNTING_ENABLED=true).
   // Camera counts go through the same progress events as the taps (so the
@@ -366,15 +409,36 @@ export function ExecuteScreen({
   const sendBout = (bout: Bout) => {
     const report = onBoutResult;
     if (!report) return;
+    const attemptKey = verifier?.currentKey() ?? null; // the attempt this bout belongs to
+    let settleCheck: (check: ExerciseCheck | null) => void = () => undefined;
+    let settleSave: () => void = () => undefined;
+    if (verifier && attemptKey) {
+      verifier.addBoutCheck(attemptKey, new Promise((resolve) => (settleCheck = resolve)));
+      verifier.addBoutSave(attemptKey, new Promise<void>((resolve) => (settleSave = resolve)));
+    }
     queueRef.current = queueRef.current
       .then(async () => {
         const result = await analyzeBout(boutConfig.feedUrl, exercise, bout.startMs, bout.endMs);
-        report(bout, result);
+        settleCheck(result.check);
+        if (verifier && attemptKey) verifier.noteBoutResult(attemptKey, result);
+        if (verifier) {
+          // Saved only with its attempt, so the finalize step can accept or reject it.
+          const attemptId = attemptKey ? await verifier.attemptIdFor(attemptKey) : null;
+          if (attemptId && onAttemptBoutResult) await onAttemptBoutResult(bout, result, attemptId);
+          else console.warn('MIRA: bout not saved: no set attempt', { set: bout.setNumber, bout: bout.boutNumber });
+          settleSave();
+        } else {
+          report(bout, result);
+        }
         const line = scoreSpeech(result);
         if (line && mountedRef.current && scoreVoice) scoreVoice.speak(line, { onEnd: () => undefined, onError: () => undefined });
         if (result.check.result === 'different_exercise') holdWarning(bout.startMs);
       })
-      .catch(() => undefined); // never affects the session
+      .catch(() => undefined) // never affects the session
+      .finally(() => {
+        settleCheck(null);
+        settleSave();
+      });
   };
   const trackBouts = (next: ExerciseProgress) => {
     if (!boutsOn) return;
@@ -383,6 +447,7 @@ export function ExecuteScreen({
     observed.bouts.forEach(sendBout);
   };
 
+  // (A repeated set keeps its count until "Start Set": the target stays reached, so nothing is counted meanwhile.)
   const camera = useCameraReps(exercise, !done && !reached && !resting, (n) => {
     const before = progressRef.current;
     let next = before;
@@ -423,7 +488,7 @@ export function ExecuteScreen({
       return true;
     }
     if (event.type !== 'set_complete') return true;
-    const now = Date.now();
+    const now = clock();
     trackerRef.current = startBouts(next.currentSet, now); // leftovers dropped; restarted at the end of the rest
     stallRef.current.lastCheckMs = null;
     camera.rebaseline(); // the next set counts from its own start
@@ -437,9 +502,63 @@ export function ExecuteScreen({
     return true;
   };
   const handleEvent = (event: ProgressEvent) => {
+    // MIRA 2.0: with verification on, Complete Set is checked first.
+    if (event.type === 'set_complete' && verifier) {
+      const current = progressRef.current;
+      if (setTargetReached(current) && !allSetsDone(current)) void checkSet(current.repetitionsInSet);
+      return;
+    }
     applyEvent(event);
   };
-  const live = !busy && !done && !resting;
+
+  // Complete Set with verification: check, then complete or ask the patient.
+  const checkingRef = useRef(false);
+  const checkSet = async (reps: number) => {
+    if (!verifier || checkingRef.current) return; // duplicate tap
+    checkingRef.current = true;
+    try {
+      const phase = verifier.state.phase.kind;
+      if (phase === 'checking' || phase === 'review') return;
+      const outcome = await verifier.complete(reps);
+      if (!mountedRef.current) return;
+      // 'ignored' with nothing open (the attempt could not start): complete as MIRA does.
+      if (outcome.kind === 'accepted' || (outcome.kind === 'ignored' && verifier.state.phase.kind === 'idle')) finishCheckedSet();
+    } finally {
+      checkingRef.current = false;
+    }
+  }
+  const finishCheckedSet = () => {
+    verifier?.settle();
+    applyEvent({ type: 'set_complete' });
+  }
+  const continueWithoutScore = () => {
+    if (verifier?.continueWithoutScore()) finishCheckedSet();
+  }
+  // Repeat Set / Retry: same set number, counter and buffers reset; the
+  // readiness check is shown again and the set starts when the patient is ready.
+  const prepareRepeat = () => {
+    if (!verifier?.canRepeat()) return;
+    setAwaitingRepeat(true);
+  }
+  const startRepeat = async () => {
+    if (!verifier) return;
+    const ok = await verifier.repeat();
+    setAwaitingRepeat(false);
+    if (!ok || !mountedRef.current) return;
+    const current = progressRef.current;
+    const next = progressReducer(current, { type: 'set_reset' });
+    if (next !== current) {
+      progressRef.current = next;
+      dispatch({ type: 'set_reset' });
+    }
+    const now = Date.now();
+    trackerRef.current = startBouts(next.currentSet, now);
+    stallRef.current.lastCheckMs = null;
+    promptedSetRef.current = null;
+    camera.rebaseline();
+  }
+
+  const live = !busy && !done && !resting && !verifying;
   useVoiceCommands([
     { id: 'skip-rest', run: () => endRest(), enabled: !busy && resting },
     { id: 'add-one', run: () => handleEvent({ type: 'repetition' }), enabled: live && !reached },
@@ -473,13 +592,17 @@ export function ExecuteScreen({
     cues.speak([...REST_END_CUES]);
   }, [cues]);
 
+  // Live visibility (VITE_MIRA_JOINT_VISIBILITY_ENABLED): small figure; a hint
+  // only after a 3 s persistent problem; paused during the rest; hidden when stale.
+  const liveVis = useSlotVisibility(api, mira2.jointVisibility, 'live', resting);
+
   // Every 500 ms (bouts on): release a warning held for 8 s, hide the notice
   // after its time, and run the stall check (camera counting, moving, no
   // repetition for 12 s: check those 12 s; another exercise -> warning).
   const liveRef = useRef({ counting: false, cameraCounting: false, motion: null as number | null });
   useEffect(() => {
     liveRef.current = {
-      counting: !done && !reached && !resting,
+      counting: !done && !reached && !resting && !verifying,
       cameraCounting: camera.enabled && camera.source === 'camera',
       motion: camera.motion,
     };
@@ -534,6 +657,7 @@ export function ExecuteScreen({
 
   return (
     <main className="screen exec">
+      {showDemo ? <DemoOverlay code={exercise.code} name={exerciseTitle(exercise)} onClose={() => setShowDemo(false)} /> : null}
       <MonitorNotice text={monitor.notice ?? boutNotice?.text ?? null} />
       {import.meta.env.DEV && monitor.simulation ? (
         <MonitorDevPanel simulation={monitor.simulation} status={monitor.status} />
@@ -561,6 +685,9 @@ export function ExecuteScreen({
       <div className="exec-side">
         <section className="card exec-progress" aria-labelledby="exec-progress-title">
           <div className="exec-progress-head">
+            {mira2.jointVisibility && !liveVis.stale && !rest ? (
+              <VisibilityFigure visibility={liveVis.visibility} size="small" className="exec-vis" />
+            ) : null}
             <h2 id="exec-progress-title" className="exec-set">
               {done
                 ? 'All sets complete'
@@ -570,6 +697,11 @@ export function ExecuteScreen({
             </h2>
             <SourceTag source={liveSource} />
           </div>
+          {mira2.jointVisibility && !liveVis.stale && !rest && liveVis.hint ? (
+            <p className="vis-live-hint" role="status">
+              {liveVis.hint}
+            </p>
+          ) : null}
           {camera.enabled && camera.source === 'manual' && !done && !rest ? (
             <p className="camera-fallback" role="status">
               Camera count not available right now: count by hand.
@@ -602,7 +734,36 @@ export function ExecuteScreen({
               target={prescribedTotalRepetitions(progress.prescribedSets, progress.prescribedRepetitions)}
             />
           </div>
-          {rest ? null : (
+          {verifier && verifyState && !awaitingRepeat && (verifyPhase === 'checking' || verifyPhase === 'review') ? (
+            <VerificationPanel
+              phase={verifyState.phase}
+              code={exercise.code}
+              canRepeat={verifier.canRepeat()}
+              busy={busy}
+              onRepeat={prepareRepeat}
+              onWatchDemo={() => setShowDemo(true)}
+              onContinue={continueWithoutScore}
+            />
+          ) : null}
+          {awaitingRepeat ? (
+            <div className="verify-panel verify-ready-again">
+              {mira2.jointVisibility ? (
+                <VisibilityCard
+                  visibility={liveVis.visibility}
+                  ready={liveVis.ready}
+                  hint={liveVis.hint}
+                  stale={liveVis.stale}
+                  title="Let's try this set again"
+                />
+              ) : (
+                <h3 className="verify-title">Let's try this set again</h3>
+              )}
+              <button className="btn btn-primary btn-lg" onClick={() => void startRepeat()} disabled={busy}>
+                I'm Ready — Start Set <Icon name="arrowRight" />
+              </button>
+            </div>
+          ) : null}
+          {rest || verifying ? null : (
             <DevProgressControls
               progress={progress}
               dispatch={handleEvent}

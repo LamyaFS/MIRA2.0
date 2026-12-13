@@ -115,11 +115,23 @@ async function getJson(fetchImpl: typeof fetch, url: string, timeoutMs: number):
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// MIRA 2.0: `slot` (A/B/C) asks for that slot's frames
+// (GET /v1/bout/<slot>/<E>/...); without it the MIRA form (slot A) is used.
+export interface AnalysisTarget {
+  code: string;
+  slot?: 'A' | 'B' | 'C';
+}
+
+export function analysisPath(kind: 'bout' | 'check', target: AnalysisTarget, from: string, to: string): string {
+  const slot = target.slot && /^[ABC]$/.test(target.slot) ? `${target.slot}/` : '';
+  return `/v1/${kind}/${slot}${target.code}/${from}/${to}`;
+}
+
 // health -> clock offset -> GET (one retry when busy). null: no usable answer.
 async function ask(
   kind: 'bout' | 'check',
   baseUrl: string,
-  exercise: { code: string },
+  exercise: AnalysisTarget,
   startMs: number,
   endMs: number,
   fetchImpl: typeof fetch,
@@ -134,7 +146,7 @@ async function ask(
     const frameTime = (health.body as Record<string, unknown> | null)?.frameTime;
     if (health.status !== 200 || typeof frameTime !== 'number' || !Number.isFinite(frameTime)) return null;
     const offset = frameTime - askedAt / 1000; // service seconds - kiosk seconds
-    const url = `${base}/v1/${kind}/${code}/${toServiceSeconds(startMs, offset)}/${toServiceSeconds(endMs, offset)}`;
+    const url = `${base}${analysisPath(kind, exercise, toServiceSeconds(startMs, offset), toServiceSeconds(endMs, offset))}`;
     let result = await getJson(fetchImpl, url, ANALYSIS_TIMEOUT_MS);
     if (result.status === 429) {
       await wait(BUSY_RETRY_MS); // another analysis is still running
@@ -148,7 +160,7 @@ async function ask(
 
 export async function analyzeBout(
   baseUrl: string,
-  exercise: { code: string },
+  exercise: AnalysisTarget,
   startMs: number,
   endMs: number,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
@@ -159,7 +171,7 @@ export async function analyzeBout(
 
 export async function checkExercise(
   baseUrl: string,
-  exercise: { code: string },
+  exercise: AnalysisTarget,
   startMs: number,
   endMs: number,
   fetchImpl: typeof fetch = (...args) => fetch(...args),

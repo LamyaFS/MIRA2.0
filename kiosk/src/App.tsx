@@ -13,6 +13,12 @@ import { AdminMenu } from './components/AdminMenu';
 import { Backdrop } from './components/Backdrop';
 import { KioskHeader, type HeaderTone } from './components/KioskHeader';
 import { LoginView } from './components/LoginView';
+import { Mira2Home } from './components/Mira2Home';
+import type { Mira2Api } from './mira2/api';
+import { Mira2ApiContext } from './mira2/context';
+import { mira2Flags } from './mira2/env';
+import { anyMira2, usesMira2Home } from './mira2/flags';
+import { realApi } from './services/mira2';
 import { RobotHome } from './components/RobotHome';
 import { SessionRunner } from './components/SessionRunner';
 import { StatusView } from './components/StatusView';
@@ -37,6 +43,9 @@ function headerStatus(view: KioskView): { tone: HeaderTone; label: string } {
   }
 }
 
+// MIRA 2.0 flags (all off = MIRA behaviour).
+const flags = mira2Flags();
+
 export default function App() {
   const [view, setView] = useState<KioskView>(
     configError ? { kind: 'config-error', message: configError } : { kind: 'loading' },
@@ -54,6 +63,12 @@ export default function App() {
   // Settings (still behind the admin PIN).
   const [adminRequest, setAdminRequest] = useState<'wifi' | null>(null);
   const clearAdminRequest = useCallback(() => setAdminRequest(null), []);
+  // DEVELOPMENT ONLY (VITE_MIRA2_MOCK): the MIRA 2.0 screens on simulated data.
+  const [mockApi, setMockApi] = useState<Mira2Api | null>(null);
+  const openMockPreview = useCallback(() => {
+    if (!import.meta.env.DEV || !flags.mock) return;
+    void import('./mira2/mock.ts').then(({ createMockApi }) => setMockApi(createMockApi()));
+  }, []);
   const requestId = useRef(0);
   const appRef = useRef<HTMLDivElement>(null);
   useFitToScreen(appRef);
@@ -149,7 +164,18 @@ export default function App() {
       );
       break;
     case 'ready':
-      content = <RobotHome refreshKey={robotRefresh} onSessionStarted={reload} onLinkedChange={setRobotLinked} />;
+      content = usesMira2Home(flags) ? (
+        <Mira2Home
+          api={realApi()}
+          flags={flags}
+          refreshKey={robotRefresh}
+          onSessionStarted={reload}
+          onLinkedChange={setRobotLinked}
+          onAdminAllowedChange={setAdminAllowed}
+        />
+      ) : (
+        <RobotHome refreshKey={robotRefresh} onSessionStarted={reload} onLinkedChange={setRobotLinked} />
+      );
       break;
     case 'connected':
       // Keyed by session: a new session always starts with fresh runner state.
@@ -172,13 +198,27 @@ export default function App() {
       break;
   }
 
+  if (import.meta.env.DEV && mockApi) {
+    content = (
+      <Mira2ApiContext.Provider value={mockApi}>
+        <p className="dev-banner mock-banner" role="note">
+          DEVELOPMENT MOCK — simulated camera, people and server. Nothing here is a real result.
+          <button className="btn btn-outline btn-sm" onClick={() => setMockApi(null)}>
+            Close mock
+          </button>
+        </p>
+        <Mira2Home api={mockApi} flags={flags} refreshKey={0} onSessionStarted={() => setMockApi(null)} onLinkedChange={() => undefined} />
+      </Mira2ApiContext.Provider>
+    );
+  }
+
   const signedIn = authSession !== null && view.kind !== 'signed-out' && view.kind !== 'config-error';
   const adminMenuItems = adminItems(view.kind, signedIn, adminAllowed, robotLinked);
 
   return (
     <div className="app" ref={appRef}>
       <Backdrop />
-      <KioskHeader status={headerStatus(view)}>
+      <KioskHeader status={headerStatus(view)} version={anyMira2(flags) ? '2.0' : undefined}>
         {adminMenuItems.length > 0 ? (
           <AdminMenu
             items={adminMenuItems}
@@ -191,6 +231,11 @@ export default function App() {
         ) : null}
       </KioskHeader>
       {content}
+      {import.meta.env.DEV && flags.mock && !mockApi ? (
+        <button className="btn btn-outline btn-sm mock-open" onClick={openMockPreview}>
+          MIRA 2.0 mock preview (development)
+        </button>
+      ) : null}
     </div>
   );
 }
