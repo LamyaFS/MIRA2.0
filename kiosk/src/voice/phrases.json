@@ -1,0 +1,27 @@
+{
+  "commands": {
+    "start": ["start", "start session", "start the session", "begin", "let's start", "let's begin", "let's go", "get started", "i'm ready", "ready"],
+    "continue-session": ["continue", "continue session", "continue the session", "start session", "start the session", "start", "let's start", "let's continue", "begin", "go on"],
+    "finish-session": ["finish session", "finish the session", "finish", "i'm finished", "we're done", "all done", "complete session"],
+    "end-session": ["end session", "end the session", "stop the session", "stop session", "quit session"],
+    "ready": ["i'm ready", "i am ready", "ready", "start exercise", "start the exercise", "start", "begin", "let's go", "let's start", "resume", "resume exercise", "continue"],
+    "back-to-plan": ["back to plan", "back to the plan", "go back", "back", "show the plan", "show plan"],
+    "skip-exercise": ["skip exercise", "skip the exercise", "skip this exercise", "skip this", "skip"],
+    "play-audio": ["play audio", "play the audio", "read instructions", "read the instructions", "read it", "read it to me", "listen to instructions", "explain", "tell me how", "instructions"],
+    "stop-audio": ["stop audio", "stop the audio", "stop reading", "stop talking", "be quiet", "quiet", "stop"],
+    "play-video": ["play video", "play the video", "show video", "show the video", "watch video", "watch the video", "show me", "watch again", "continue video", "play"],
+    "pause-video": ["pause video", "pause the video", "pause", "stop video", "stop the video"],
+    "replay-video": ["replay video", "replay the video", "replay", "play again", "again", "restart video", "start the video again"],
+    "cancel-countdown": ["cancel countdown", "cancel the countdown", "cancel", "stop", "wait", "not ready", "i'm not ready", "hold on"],
+    "add-one": ["add one", "plus one", "one more", "add a repetition", "add repetition", "add one repetition"],
+    "remove-one": ["remove one", "minus one", "take one away", "take away one", "remove a repetition", "undo"],
+    "complete-set": ["complete set", "set complete", "set done", "the set is done", "finish set", "next set"],
+    "complete-exercise": ["complete exercise", "exercise complete", "complete the exercise", "finish exercise", "finish the exercise", "i'm done", "finished", "i'm finished", "all done"],
+    "skip-rest": ["skip rest", "skip the rest", "no rest", "start next set", "next set"],
+    "next": ["next exercise", "next", "continue", "go on", "let's continue", "next one", "move on"],
+    "finish": ["finish", "close", "thank you", "thanks", "finish session", "all done", "goodbye"],
+    "yes": ["yes", "yeah", "yes please", "sure", "confirm", "yes i am", "yes i'm sure", "i'm sure", "of course", "okay", "ok"],
+    "no": ["no", "nope", "no thanks", "no thank you", "don't", "not now", "keep going", "go back", "cancel", "never mind"],
+    "resume": ["continue", "let's continue", "i'm okay", "i'm ok", "i'm fine", "i feel better", "i'm ready", "ready", "keep going", "resume", "i'm good"]
+  }
+}

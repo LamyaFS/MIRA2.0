@@ -1,0 +1,3 @@
+# Local configuration (machine-specific model path) and the virtual environment.
+config.ini
+.venv/

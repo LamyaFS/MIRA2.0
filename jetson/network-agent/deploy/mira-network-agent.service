@@ -1,0 +1,63 @@
+# MIRA network agent — local Wi-Fi management API for the kiosk (loopback only).
+# Install: see jetson/network-agent/README.md. Review before enabling.
+
+[Unit]
+Description=MIRA network agent (local Wi-Fi management API, 127.0.0.1 only)
+Documentation=file:/opt/mira/network-agent/README.md
+# Ordering only: the agent never starts, stops or reconfigures NetworkManager
+# (deliberately no Wants=/Requires= on it).
+After=NetworkManager.service dbus.service
+# Crash protection: after 5 failed starts within 60 s the service stays down
+# (the kiosk then shows "Network service unavailable" and admin Wi-Fi actions
+# are disabled; patient sessions are unaffected).
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=mira-net
+Group=mira-net
+# -I: isolated (ignores PYTHON* variables, user site, script dir)
+# -B: never write __pycache__ (the program directory is read-only)
+ExecStart=/usr/bin/python3 -I -B /opt/mira/network-agent/run.py serve --config /etc/mira/network-agent.conf
+StateDirectory=mira-network-agent
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+# --- Least privilege -------------------------------------------------------
+# No capabilities at all; Wi-Fi changes are authorised by polkit for this user
+# only (50-mira-network-agent.pkla), not by root.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Filesystem: read-only system, no home directories, private /tmp and /dev.
+ProtectSystem=strict
+ReadOnlyPaths=/etc/mira
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# Network: D-Bus (AF_UNIX) and the loopback listener only.
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

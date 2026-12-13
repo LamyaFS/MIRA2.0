@@ -1,0 +1,13 @@
+# MIRA pose service - Jetson runtime (source = kinect_yolo).
+# torch and numpy are NOT installed from here: use the same ones as the Kinect Model
+# Test Lab dashboard (NVIDIA's JetPack PyTorch build with CUDA, numpy < 2), so the
+# service runs exactly the stack the model was tested on.
+#
+# TODO(jetson): replace every TODO with the exact version from Jetson check 2, then
+# verify at start-up:  python -c "import torch, numpy, ultralytics, pylibfreenect2"
+#   torch          == TODO   (from JetPack / the dashboard environment, not pip)
+#   numpy          == TODO   (< 2)
+#   ultralytics    == TODO
+#   pylibfreenect2 == TODO   (built against libfreenect2 in ~/freenect2)
+#
+# Nothing below is installed until the versions are filled in and approved.

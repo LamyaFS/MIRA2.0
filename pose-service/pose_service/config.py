@@ -1,0 +1,282 @@
+"""Pose service configuration (INI file)."""
+
+from __future__ import annotations
+
+import configparser
+import re
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from .kinect_yolo import CameraSettings
+from .mira15 import Mira15Settings
+from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
+from .scoring import DEFAULT_SHA256, ScoringSettings
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    model_path: str = ""
+    model_sha256: str = "c74227d2fe43d4abaf439c8fa845d1366bfb559907cc50770b66536aec1a9833"
+    listen_host: str = "127.0.0.1"
+    listen_port: int = 8766
+    # Kiosk origins allowed to read predictions (production kiosk, Vite dev server).
+    allowed_origins: tuple[str, ...] = field(default=("http://127.0.0.1:8080", "http://127.0.0.1:5173"))
+    source: str = "none"  # none | synthetic | kinect_yolo
+    # 4 s windows: chosen from the KIMORE window evaluation (docs/activity-monitor.md).
+    window_seconds: float = 4.0
+    stride_seconds: float = 1.0
+    min_frames: int = 10
+    min_joint_fraction: float = 0.8
+    # Set when the mirror check reports "x_direction".
+    flip_x: bool = False
+    mirror_hold_seconds: float = 1.0
+    camera: CameraSettings = field(default_factory=CameraSettings)  # [camera], kinect_yolo only
+    reps: dict[str, RepRule] = field(default_factory=lambda: dict(DEFAULT_RULES))  # [reps.E1] ... [reps.E5]
+    scoring: ScoringSettings = field(default_factory=ScoringSettings)  # [scoring]
+    mira15: Mira15Settings = field(default_factory=Mira15Settings)
+
+    def validate(self) -> "Config":
+        # Loopback only: refuse to start on any other address.
+        if self.listen_host != "127.0.0.1":
+            raise ConfigError("listen_host must be 127.0.0.1")
+        if not (1024 <= self.listen_port <= 65535):
+            raise ConfigError("listen_port must be 1024-65535")
+        for origin in self.allowed_origins:
+            if not re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d{2,5}", origin):
+                raise ConfigError(f"allowed origin must be a loopback http origin: {origin}")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.model_sha256):
+            raise ConfigError("model_sha256 must be 64 lowercase hex characters")
+        if not self.model_path:
+            raise ConfigError("model_path is required")
+        if self.source not in ("none", "synthetic", "kinect_yolo"):
+            raise ConfigError("source must be none, synthetic or kinect_yolo")
+        if self.source == "kinect_yolo":
+            validate_camera(self.camera)
+        if not (1.0 <= self.window_seconds <= 10.0):
+            raise ConfigError("window_seconds must be 1-10")
+        if not (0.25 <= self.stride_seconds <= self.window_seconds):
+            raise ConfigError("stride_seconds must be 0.25 to window_seconds")
+        if not (2 <= self.min_frames <= 1000):
+            raise ConfigError("min_frames must be 2-1000")
+        if not (0 < self.min_joint_fraction <= 1):
+            raise ConfigError("min_joint_fraction must be in (0, 1]")
+        if not (0.3 <= self.mirror_hold_seconds <= 5):
+            raise ConfigError("mirror_hold_seconds must be 0.3-5")
+        if set(self.reps) != set(EXERCISES):
+            raise ConfigError("reps must define E1-E5")
+        for code, rule in self.reps.items():
+            try:
+                rule.validate(code)
+            except ValueError as error:
+                raise ConfigError(f"[reps.{code}] {error}") from error
+        if self.scoring.enabled:
+            if not (PurePosixPath(self.scoring.model_dir).is_absolute() or PureWindowsPath(self.scoring.model_dir).is_absolute()):
+                raise ConfigError("[scoring] model_dir must be an absolute path")
+            for code, digest in self.scoring.sha256.items():
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ConfigError(f"[scoring] sha256_{code.lower()} must be 64 lowercase hex characters")
+        if self.mira15.enabled:
+            validate_mira15(self.mira15)
+            if self.scoring.enabled:
+                raise ConfigError("[mira15] and [scoring] cannot both be enabled")
+            if self.source == "kinect_yolo" and self.camera.image != "color":
+                raise ConfigError("[mira15] needs [camera] image = color")
+        return self
+
+
+def _absolute(path: str) -> bool:
+    return PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
+
+
+def validate_mira15(m: Mira15Settings) -> None:
+    if not _absolute(m.root):
+        raise ConfigError("[mira15] root must be an absolute path")
+    if not m.run_dirs:
+        raise ConfigError("[mira15] run_dirs must name at least one run")
+    for run in m.run_dirs:
+        if _absolute(run) or ".." in PurePosixPath(run.replace("\\", "/")).parts:
+            raise ConfigError("[mira15] run_dirs must be relative to root")
+    if not re.fullmatch(r"auto|cpu|cuda(:\d)?", m.device):
+        raise ConfigError("[mira15] device must be auto, cpu, cuda or cuda:N")
+    if m.results_file and not _absolute(m.results_file):
+        raise ConfigError("[mira15] results_file must be an absolute path")
+    if not m.checkpoint_sha256sums:
+        raise ConfigError("[mira15] checkpoint_sha256sums must list every checkpoint "
+                          "(the output of sha256sum <root>/runs/*/ex*/best.pt, each line indented)")
+    runs = {PurePosixPath(r.replace("\\", "/")).as_posix() for r in m.run_dirs}
+    for rel, digest in m.checkpoint_sha256sums:
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ConfigError(f"[mira15] checkpoint_sha256sums: bad SHA-256 for {rel}")
+        path = PurePosixPath(rel)
+        if path.is_absolute() or ".." in path.parts or str(path.parent.parent) not in runs \
+                or not re.fullmatch(r"ex[^/]*", path.parent.name) or path.name != "best.pt":
+            raise ConfigError(f"[mira15] checkpoint_sha256sums: {rel} is not <run_dir>/ex*/best.pt under root")
+
+
+def validate_camera(c: CameraSettings) -> None:
+    if not (PurePosixPath(c.yolo_model).is_absolute() or PureWindowsPath(c.yolo_model).is_absolute()):
+        raise ConfigError("[camera] yolo_model must be an absolute path to a local file")
+    if not re.fullmatch(r"[0-9a-f]{64}", c.yolo_sha256):
+        raise ConfigError("[camera] yolo_sha256 must be the file's SHA-256 (64 lowercase hex characters)")
+    if not (160 <= c.imgsz <= 1280 and c.imgsz % 32 == 0):
+        raise ConfigError("[camera] imgsz must be a multiple of 32 in 160-1280")
+    if c.preview_port and not (1024 <= c.preview_port <= 65535):
+        raise ConfigError("[camera] preview_port must be 0 (off) or 1024-65535")
+    if not re.fullmatch(r"auto|cpu|cuda(:\d)?|\d", c.device):
+        raise ConfigError("[camera] device must be auto, cpu, cuda, cuda:N or N")
+    if not (0.05 <= c.person_conf <= 0.95 and 0.05 <= c.keypoint_conf <= 0.95):
+        raise ConfigError("[camera] person_conf and keypoint_conf must be 0.05-0.95")
+    if not (1 <= c.depth_patch_px <= 15):
+        raise ConfigError("[camera] depth_patch_px must be 1-15")
+    if not (0.3 <= c.depth_min_m < c.depth_max_m <= 8.0):
+        raise ConfigError("[camera] depth range must satisfy 0.3 <= depth_min_m < depth_max_m <= 8")
+    if c.packet_pipeline not in ("auto", "cuda", "opengl", "cpu"):
+        raise ConfigError("[camera] packet_pipeline must be auto, cuda, opengl or cpu")
+    if c.image not in ("registered", "color"):
+        raise ConfigError("[camera] image must be registered or color")
+
+
+def _camera(parser: configparser.ConfigParser) -> CameraSettings:
+    d = CameraSettings()
+    if not parser.has_section("camera"):
+        return d
+    c = parser["camera"]
+    return CameraSettings(
+        yolo_model=c.get("yolo_model", d.yolo_model).strip(),
+        yolo_sha256=c.get("yolo_sha256", d.yolo_sha256).strip().lower(),
+        imgsz=int(c.get("imgsz", d.imgsz)),
+        device=c.get("device", d.device).strip(),
+        person_conf=float(c.get("person_conf", d.person_conf)),
+        keypoint_conf=float(c.get("keypoint_conf", d.keypoint_conf)),
+        depth_patch_px=int(c.get("depth_patch_px", d.depth_patch_px)),
+        depth_min_m=float(c.get("depth_min_m", d.depth_min_m)),
+        depth_max_m=float(c.get("depth_max_m", d.depth_max_m)),
+        packet_pipeline=c.get("packet_pipeline", d.packet_pipeline).strip(),
+        swap_left_right=c.getboolean("swap_left_right", fallback=d.swap_left_right),
+        image=c.get("image", d.image).strip(),
+        unmirror=c.getboolean("unmirror", fallback=d.unmirror),
+        preview_port=int(c.get("preview_port", d.preview_port)),
+    )
+
+
+def _reps(parser: configparser.ConfigParser) -> dict[str, RepRule]:
+    """[reps.E1] ... [reps.E5]: thresholds per exercise. E1 is always 'up' and E5
+    always 'down'; E2-E4 may choose 'cycle' (left + right = 1, default) or 'side'."""
+    rules = dict(DEFAULT_RULES)
+    for code in EXERCISES:
+        name = f"reps.{code}"
+        if not parser.has_section(name):
+            continue
+        sec, base = parser[name], DEFAULT_RULES[code]
+        unknown = set(sec) - {"mode", "enter", "exit", "min_rep_seconds", "max_rep_seconds", "baseline_seconds"}
+        if unknown:
+            raise ConfigError(f"[{name}] unknown keys: {', '.join(sorted(unknown))}")
+        mode = sec.get("mode", base.mode).strip()
+        if base.mode in MODES_TWO_SIDED and mode not in MODES_TWO_SIDED:
+            raise ConfigError(f"[{name}] mode must be cycle or side")
+        if base.mode not in MODES_TWO_SIDED and mode != base.mode:
+            raise ConfigError(f"[{name}] mode is fixed to {base.mode}")
+        rules[code] = RepRule(
+            mode=mode,
+            enter=float(sec.get("enter", base.enter)),
+            exit=float(sec.get("exit", base.exit)),
+            min_rep_seconds=float(sec.get("min_rep_seconds", base.min_rep_seconds)),
+            max_rep_seconds=float(sec.get("max_rep_seconds", base.max_rep_seconds)),
+            unit=base.unit,
+            experimental=base.experimental,
+            baseline_seconds=float(sec.get("baseline_seconds", base.baseline_seconds)),
+        )
+    return rules
+
+
+def _scoring(parser: configparser.ConfigParser) -> ScoringSettings:
+    """[scoring]: off unless enabled = true. The model files and their pinned
+    SHA-256 values; the service refuses to start on any mismatch."""
+    d = ScoringSettings()
+    if not parser.has_section("scoring"):
+        return d
+    sec = parser["scoring"]
+    unknown = set(sec) - {"enabled", "model_dir"} - {f"sha256_e{n}" for n in range(1, 6)}
+    if unknown:
+        raise ConfigError(f"[scoring] unknown keys: {', '.join(sorted(unknown))}")
+    sha = {code: sec.get(f"sha256_{code.lower()}", DEFAULT_SHA256[code]).strip().lower() for code in EXERCISES}
+    return ScoringSettings(enabled=sec.getboolean("enabled", fallback=False),
+                           model_dir=sec.get("model_dir", "").strip(), sha256=sha)
+
+
+def _mira15(parser: configparser.ConfigParser) -> Mira15Settings:
+    d = Mira15Settings()
+    if not parser.has_section("mira15"):
+        return d
+    sec = parser["mira15"]
+    unknown = set(sec) - {"enabled", "root", "run_dirs", "camera_config", "device", "results_file", "checkpoint_sha256sums"}
+    if unknown:
+        raise ConfigError(f"[mira15] unknown keys: {', '.join(sorted(unknown))}")
+    runs = sec.get("run_dirs")
+    return Mira15Settings(
+        enabled=sec.getboolean("enabled", fallback=False),
+        root=sec.get("root", d.root).strip(),
+        run_dirs=tuple(r.strip() for r in runs.split(",") if r.strip()) if runs else d.run_dirs,
+        camera_config=sec.get("camera_config", d.camera_config).strip(),
+        device=sec.get("device", d.device).strip(),
+        results_file=sec.get("results_file", d.results_file).strip(),
+        checkpoint_sha256sums=_sha256sums(sec.get("checkpoint_sha256sums", ""), sec.get("root", d.root).strip()),
+    )
+
+
+def _sha256sums(text: str, root: str) -> tuple[tuple[str, str], ...]:
+    """Lines of `sha256sum` output ("<hash>  <path>", path absolute under root or
+    relative to it) -> ((relative path, hash), ...)."""
+    out = []
+    prefix = root.rstrip("/") + "/"
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            raise ConfigError(f"[mira15] checkpoint_sha256sums: expected '<sha256>  <path>', got {line!r}")
+        digest, path = parts[0].lower(), parts[1].strip().lstrip("*")
+        if path.startswith(prefix):
+            path = path[len(prefix):]
+        elif path.startswith("/"):
+            raise ConfigError(f"[mira15] checkpoint_sha256sums: {path} is not under root {root}")
+        if any(rel == path for rel, _ in out):
+            raise ConfigError(f"[mira15] checkpoint_sha256sums: {path} listed twice")
+        out.append((path, digest))
+    return tuple(out)
+
+
+def load_config(path: str) -> Config:
+    parser = configparser.ConfigParser(interpolation=None)
+    if not Path(path).is_file():
+        raise ConfigError(f"config file not found: {path}")
+    parser.read(path, encoding="utf-8")
+    section = parser["service"] if parser.has_section("service") else {}
+    d = Config()
+    try:
+        origins = section.get("allowed_origins")
+        return Config(
+            model_path=section.get("model_path", d.model_path),
+            model_sha256=section.get("model_sha256", d.model_sha256).strip().lower(),
+            listen_host=section.get("listen_host", d.listen_host),
+            listen_port=int(section.get("listen_port", d.listen_port)),
+            allowed_origins=tuple(o.strip() for o in origins.split(",") if o.strip()) if origins else d.allowed_origins,
+            source=section.get("source", d.source),
+            window_seconds=float(section.get("window_seconds", d.window_seconds)),
+            stride_seconds=float(section.get("stride_seconds", d.stride_seconds)),
+            min_frames=int(section.get("min_frames", d.min_frames)),
+            min_joint_fraction=float(section.get("min_joint_fraction", d.min_joint_fraction)),
+            flip_x=parser.getboolean("service", "flip_x", fallback=d.flip_x) if parser.has_section("service") else d.flip_x,
+            mirror_hold_seconds=float(section.get("mirror_hold_seconds", d.mirror_hold_seconds)),
+            camera=_camera(parser),
+            reps=_reps(parser),
+            scoring=_scoring(parser),
+            mira15=_mira15(parser),
+        ).validate()
+    except ValueError as error:
+        raise ConfigError(f"invalid value: {error}") from error

@@ -1,0 +1,21 @@
+# MIRA network agent configuration -> /etc/mira/network-agent.conf
+# Owner root:mira-net, mode 0640. Contains no secrets.
+
+[agent]
+# Wi-Fi interface on this Jetson (nmcli device status).
+interface = wlP1p1s0
+# Loopback only. The agent refuses any other address.
+listen_host = 127.0.0.1
+listen_port = 8765
+# The locally served production kiosk (exact origin, no trailing slash).
+allowed_origin = http://127.0.0.1:8080
+# Hashed admin PIN, written only by: sudo ... run.py set-pin
+pin_file = /etc/mira/admin-pin
+# Lockout state (systemd StateDirectory).
+state_dir = /var/lib/mira-network-agent
+# Admin session lifetime (60-900 s).
+session_ttl_seconds = 600
+# Maximum time for one connection attempt before rollback (15-120 s).
+connect_timeout_seconds = 45
+# Minimum time between Wi-Fi scans.
+scan_interval_seconds = 10

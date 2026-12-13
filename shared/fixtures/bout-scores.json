@@ -1,0 +1,62 @@
+{
+  "about": "Shared by the kiosk tests (pose-service answer -> request body) and the kiosk-session tests (the body must be accepted). The pose-service answers follow pose_service/scoring.py (Scorer.bout). Synthetic values only.",
+  "cases": [
+    {
+      "name": "MIRA15: total score only",
+      "service": {
+        "v": 2, "exercise": "E5",
+        "check": { "result": "match", "detected": "E5", "confidence": 0.97 },
+        "scored": true, "po": null, "cf": null, "ts": 37.4, "spread": 2.1, "lowConfidence": false,
+        "modelSha256": "3f6c1a2b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a"
+      },
+      "body": {
+        "scored": true, "model": "mira15", "ts": 37.4, "low_confidence": false,
+        "model_sha256": "3f6c1a2b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a"
+      }
+    },
+    {
+      "name": "MIRA15: low confidence (body only partly visible, no exercise check)",
+      "service": {
+        "v": 2, "exercise": "E1",
+        "check": { "result": "unavailable", "detected": null, "confidence": null },
+        "scored": true, "po": null, "cf": null, "ts": 21.3, "spread": null, "lowConfidence": true,
+        "modelSha256": "3f6c1a2b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a"
+      },
+      "body": {
+        "scored": true, "model": "mira15", "ts": 21.3, "low_confidence": true,
+        "model_sha256": "3f6c1a2b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a"
+      }
+    },
+    {
+      "name": "KIMORE: PO + CF (TS is computed by the database, never sent)",
+      "service": {
+        "v": 2, "exercise": "E1",
+        "check": { "result": "match", "detected": "E1", "confidence": 0.93 },
+        "scored": true, "po": 12.3, "cf": 27.4, "ts": 39.7,
+        "modelSha256": "38aafde86fbc5e9e7cfeed1570939d9cec361d7559f4267215171fab905bc631"
+      },
+      "body": {
+        "scored": true, "model": "kimore", "po": 12.3, "cf": 27.4, "low_confidence": false,
+        "model_sha256": "38aafde86fbc5e9e7cfeed1570939d9cec361d7559f4267215171fab905bc631"
+      }
+    },
+    {
+      "name": "not scored: not visible",
+      "service": {
+        "v": 2, "exercise": "E3",
+        "check": { "result": "unavailable", "detected": null, "confidence": null },
+        "scored": false, "reason": "not_visible"
+      },
+      "body": { "scored": false, "reason": "not_visible" }
+    },
+    {
+      "name": "not scored: a different exercise, with the exercise the model saw",
+      "service": {
+        "v": 2, "exercise": "E1",
+        "check": { "result": "different_exercise", "detected": "E2", "confidence": 0.95 },
+        "scored": false, "reason": "different_exercise"
+      },
+      "body": { "scored": false, "reason": "different_exercise", "detected_exercise": "E2" }
+    }
+  ]
+}

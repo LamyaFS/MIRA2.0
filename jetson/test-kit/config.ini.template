@@ -1,0 +1,65 @@
+# MIRA pose service - Jetson test config (2026-11-16). Copy to
+#   ~/mira-kit/pose-service/config.ini
+# and replace every <...> with values from the check block (jetson-checks.txt).
+# The service refuses to start while any required value is wrong or missing.
+
+[service]
+# Check 6: the dashboard's copy of the model (SHA-256 must start with c74227d2).
+model_path = <DASH>/models/kivo_stgcn_classifier_yolo12.pt
+model_sha256 = c74227d2fe43d4abaf439c8fa845d1366bfb559907cc50770b66536aec1a9833
+listen_host = 127.0.0.1
+listen_port = 8766
+# The kiosk test build is served on 127.0.0.1:8080.
+allowed_origins = http://127.0.0.1:8080
+source = kinect_yolo
+window_seconds = 4
+stride_seconds = 1
+min_frames = 10
+min_joint_fraction = 0.8
+# The dashboard ran with flip_x = false. Change only if the mirror check says x_direction.
+flip_x = false
+mirror_hold_seconds = 1
+
+[camera]
+# Check 4: absolute path of yolo11n-pose.pt and its SHA-256 (64 lowercase hex).
+yolo_model = <ABSOLUTE PATH>/yolo11n-pose.pt
+yolo_sha256 = <SHA-256 FROM CHECK 4>
+# MIRA15 scoring needs the colour image (unmirrored).
+image = color
+unmirror = true
+# Same as the dashboard (check 5 shows its values; use them if they differ).
+imgsz = 512
+device = auto
+person_conf = 0.4
+keypoint_conf = 0.3
+depth_patch_px = 5
+depth_min_m = 0.5
+depth_max_m = 4.5
+packet_pipeline = auto
+# Change only if the mirror check says labels_swapped.
+swap_left_right = false
+
+# Movement-quality score per bout of 5 repetitions (AI estimate).
+# Active model: MIRA15 (Sara's ensemble, TS out of 50 only), see [mira15] below.
+# The KIMORE models (PO + CF) stay available but are switched off; only one
+# scorer can be enabled. The exercise check per bout runs without either.
+[scoring]
+enabled = false
+model_dir = /opt/mira/models/scoring
+sha256_e1 = 38aafde86fbc5e9e7cfeed1570939d9cec361d7559f4267215171fab905bc631
+sha256_e2 = 1bb6530d0c7e16ad6ab60f1b396a16cdfe009848c966c4967de8995b19666db8
+sha256_e3 = 52cf80078bdc99b62571486c47dc67804c11be921cf0ec02b0fa5a438226f651
+sha256_e4 = 1c4a7dc9c5b4c21726a5d4c602673770aa7a5e1f613ca6cf2979da20308516c0
+sha256_e5 = 636d388ea6f8d5ca99a42ae0207be2274dcb23139af563a7afb6a7f8ce5b5d7a
+
+[mira15]
+enabled = true
+# The MIRA15 release (integration/, rehab15/, configs/, runs/); weights stay outside git.
+root = <DASH>
+run_dirs = runs/all_seed145, runs/all_seed146, runs/all_seed147
+camera_config = configs/mira_kinect_v2.yaml
+device = auto
+results_file = <DASH>/../results/mira15_scores.jsonl
+# Step 2c: the output of  sha256sum <DASH>/runs/all_seed14*/ex*/best.pt , each line indented by 4 spaces.
+checkpoint_sha256sums =
+    <SHA-256 lines from step 2c>

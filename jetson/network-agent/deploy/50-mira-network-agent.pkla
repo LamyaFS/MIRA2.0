@@ -1,0 +1,20 @@
+# MIRA network agent — polkit authorisation (Ubuntu 22.04 uses polkit 0.105,
+# which reads only .pkla files from /etc/polkit-1/localauthority/50-local.d/;
+# JavaScript .rules files are ignored on this version).
+#
+# Grants ONLY the unprivileged service user "mira-net" these three
+# NetworkManager actions, without a password prompt. A systemd service has no
+# login session, so polkit applies ResultAny; ResultInactive and ResultActive
+# are set too so the answer is the same however the caller is classified.
+#   network-control         activate / deactivate connections
+#   wifi.scan               request a Wi-Fi scan
+#   settings.modify.system  add / save system-wide Wi-Fi profiles
+# Not granted: radio on/off, sleep/wake, hostname, global DNS, checkpoint/rollback,
+# or anything outside NetworkManager.
+
+[MIRA network agent - Wi-Fi management]
+Identity=unix-user:mira-net
+Action=org.freedesktop.NetworkManager.network-control;org.freedesktop.NetworkManager.wifi.scan;org.freedesktop.NetworkManager.settings.modify.system
+ResultAny=yes
+ResultInactive=yes
+ResultActive=yes
