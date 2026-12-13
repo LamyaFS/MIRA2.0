@@ -256,3 +256,6 @@ id_rsa*
 *.nmconnection
 network-agent*.toml
 admin-pin*
+
+# MIRA2: all model files and third-party releases (MIRA15) stay out of git
+/models/
