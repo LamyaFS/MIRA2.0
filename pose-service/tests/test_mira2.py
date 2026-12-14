@@ -436,6 +436,16 @@ class Identity(unittest.TestCase):
         self.assertEqual(self.hub.status()["slots"], [])
         self.assertIsNone(self.hub.status()["sessionKey"])
 
+    def test_same_session_registering_again_interrupts_its_open_set(self):
+        # Dashboard reloaded mid-set: same sessionKey, its old set is interrupted, not left open.
+        self.assertTrue(self.hub.any_set_active())
+        with self.assertRaises(HubError):
+            self.hub.set_participants("other", {"A": None})  # another session: still refused
+        self.hub.set_participants("s1", {"A": [list(unit(1))], "B": [list(unit(2))]})
+        self.assertFalse(self.hub.any_set_active())
+        self.assertTrue(self.hub.contexts["A"].set.interrupted)
+        self.hub.set_participants(None, {})  # and the end-of-session clear is accepted again
+
 
 class Visibility(unittest.TestCase):
     def test_smoothing_over_half_a_second(self):
@@ -824,6 +834,19 @@ class ScoringUnavailable(unittest.TestCase):
         self.assertNotIn("ts", result)
         self.assertEqual(hub.status()["slots"][0]["reps"]["E5"], 5)
         self.assertEqual(hub.verify("A", "E5", "k", None, None, [])["outcome"], "verified")
+
+    def test_individual_session_verifies_on_slot_a_without_participants(self):
+        # Individual sessions register no participants: slot A is the single person.
+        hub = make_hub(activity=SQUAT)
+        hub.update(obs(0.0, person(1, pose("E5", 0))))
+        hub.start_set("A", "E5", "k")
+        squat, seconds = reps_profile(5)
+        for i in range(1, int(seconds * 30)):
+            hub.update(obs(i / 30, person(1, pose("E5", squat(i / 30)))))
+        hub.stop_set("A", "k")
+        self.assertEqual(hub.verify("A", "E5", "k", None, None, [])["outcome"], "verified")
+        with self.assertRaises(HubError):
+            hub.start_set("B", "E5", "k2")  # other slots still need participants
 
     def test_webcam_bouts_say_no_depth(self):
         hub = make_hub(activity=SQUAT)

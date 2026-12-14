@@ -103,8 +103,9 @@ export function AiScoreCard({ items, variant }: { items: readonly ScoredBout[]; 
       )}
       {summary.rows.length > 0 ? (
         <ul className="ai-score-list">
-          {summary.rows.map((row) => (
-            <li key={row.label} className={row.low ? 'ai-score-low' : undefined}>
+          {summary.rows.map((row, i) => (
+            // A repeated set (Repeat Set) has two rows with the same label.
+            <li key={`${i}-${row.label}`} className={row.low ? 'ai-score-low' : undefined}>
               {row.label}: {row.text}
               <span className="ai-score-har">{row.recognised}</span>
             </li>

@@ -11,6 +11,7 @@ import {
   parseEnrolledParticipants,
   parseParticipants,
   registerParticipants,
+  groupSessionKey,
 } from './participants.ts';
 import { canStartGroup, deriveSlotReadiness, identityText } from './readiness.ts';
 import { JOINTS } from './visibility.ts';
@@ -132,4 +133,10 @@ test('face enrollment is offered only with consent recorded and no face yet, and
   assert.equal(deriveSlotReadiness({ slot: 'A', linked: true, participant: p, enrollment: 'consented', faceIdEnabled: false }).canEnroll, false);
   assert.equal(deriveSlotReadiness({ slot: 'A', linked: true, participant: p, enrollment: 'none', faceIdEnabled: true }).canEnroll, false);
   assert.equal(deriveSlotReadiness({ slot: 'A', linked: true, participant: p, enrollment: 'active', faceIdEnabled: true }).canEnroll, false);
+});
+
+test('group session key: the same after a dashboard reload, independent of order', () => {
+  const a = groupSessionKey([{ sessionId: 's2' }, { sessionId: 's1' }]);
+  assert.equal(a, groupSessionKey([{ sessionId: 's1' }, { sessionId: 's2' }]));
+  assert.notEqual(a, groupSessionKey([{ sessionId: 's1' }, { sessionId: 's3' }]));
 });

@@ -3,7 +3,7 @@
 // run, "saved — not available here" after a reload, or Skipped. Missing values
 // are never shown as zero.
 
-import { buildSessionSummary, MOVEMENT_QUALITY, prescribedTotalRepetitions, type RecordedResult } from '../execution/exerciseResults';
+import { buildSessionSummary, prescribedTotalRepetitions, type RecordedResult } from '../execution/exerciseResults';
 import { PROGRESS_SOURCE_LABELS } from '../execution/exerciseProgress';
 import { exerciseTitle } from '../lib/format';
 import type { KioskSessionExercise } from '../types';
@@ -82,7 +82,8 @@ export function SessionSummary({ exercises, results, completed, skipped, total, 
             </span>
           ))}
           <span className="summary-quality">
-            Movement quality: <strong>{MOVEMENT_QUALITY.label}</strong> — {MOVEMENT_QUALITY.explanation}
+            {/* True whether or not this session was scored (scores appear per exercise). */}
+            Movement quality: shown after each exercise when MIRA could assess it — an AI estimate for your therapist, not a diagnosis.
           </span>
         </div>
       </section>

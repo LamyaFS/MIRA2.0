@@ -154,15 +154,20 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
     [verifiers],
   );
 
-  // Start: start_exercise for every member, then set 1 for every slot.
+  // Start: start_exercise for every member, then set 1 for that slot once it is
+  // saved (start_set_attempt is refused while the exercise is not started).
   useEffect(() => {
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       for (const m of members) {
-        void serverCall(m.slot, () => api.updateSession({ action: 'start_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber }));
-        startSlotSet(m.slot, 1);
+        void serverCall(m.slot, () => api.updateSession({ action: 'start_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber }))
+          .then(() => {
+            if (!cancelled) startSlotSet(m.slot, 1);
+          });
       }
     }, 0);
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       for (const m of members) {
         const s = slotRun(runRef.current, m.slot);

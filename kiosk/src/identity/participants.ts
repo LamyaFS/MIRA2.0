@@ -176,6 +176,12 @@ export const CAPTURE_FAILURE_TEXT: Record<Exclude<CaptureResult, { ok: true }>['
 
 // ------------------------------------------------------------- calls
 
+// The sessionKey of a group: stable across a dashboard reload (the members'
+// session ids), so the pose service treats a re-registration as the same session.
+export function groupSessionKey(members: readonly { sessionId: string }[]): string {
+  return `group:${members.map((m) => m.sessionId).sort().join(',')}`;
+}
+
 export async function registerParticipants(
   client: PoseClient,
   sessionKey: string,

@@ -203,7 +203,7 @@ button:focus-visible, input:focus-visible { outline: 0.3rem solid var(--accent);
    bottom of a scrolling screen; buttons stay within touch-friendly limits
    (56–88px tall) whatever the screen size. */
 .action-bar {
-  grid-column: 1 / -1; display: grid; grid-template-columns: 1fr minmax(0, 46rem) 1fr; align-items: center;
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 46rem) minmax(max-content, 1fr); align-items: center;
   position: sticky; bottom: 0; z-index: 2;
   gap: 1rem 2rem; margin: 1.2rem -3rem 0; padding: 0.9rem 3rem 1.1rem;
   background: linear-gradient(180deg, #eaf4fd, #deeefc);
@@ -1084,7 +1084,9 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
   gap: 1rem 1.8rem; align-items: stretch; padding: 0.6rem 3rem 0; text-align: left;
 }
 .group-exec-demo { display: flex; flex-direction: column; gap: 0.8rem; min-height: 0; }
-.group-exec-media { flex: 1 1 18rem; min-height: 16rem; display: flex; flex-direction: column; }
+.group-exec-media { flex: 1 1 18rem; min-height: auto; display: flex; flex-direction: column; }
+/* The video buttons never overlap the steps: the frame shrinks first. */
+.group-exec-media .demo-frame { min-height: 11rem; }
 .group-exec-steps .step { font-size: 1.3rem; }
 .group-exec-slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1.2rem; align-items: stretch; }
 .group-exec-foot { margin: 0; font-size: 1.4rem; color: var(--navy-soft); }
@@ -1116,4 +1118,13 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 @container kiosk (width < 84rem) {
   .mira2-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "camera" "blocked"; }
   .group-exec { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  /* One column: heading, then everyone's card (counter, Complete Set), then the
+     demonstration and steps. The demo column no longer shrinks to nothing and
+     overlaps the cards; the screen scrolls when it does not fit. */
+  .group-exec-demo { display: contents; }
+  .group-exec-demo > header { order: 0; }
+  .group-exec-slots { order: 1; }
+  .group-exec-media { order: 2; }
+  .group-exec-steps { order: 3; }
+  .group-exec .action-bar { order: 4; }
 }

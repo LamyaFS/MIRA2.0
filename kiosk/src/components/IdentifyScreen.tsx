@@ -12,6 +12,7 @@ import type { GroupMemberSession, LobbyState } from '../group/lobby';
 import {
   assignSupervised,
   captureFace,
+  groupSessionKey,
   CAPTURE_FAILURE_TEXT,
   registerParticipants,
   type EnrolledParticipant,
@@ -19,7 +20,6 @@ import {
 import { canStartGroup, deriveSlotReadiness, identityText } from '../identity/readiness';
 import { useParticipants } from '../identity/useParticipants';
 import type { Mira2Api } from '../mira2/api';
-import { newKey } from '../mira2/context';
 import type { Mira2Flags } from '../mira2/flags';
 import type { Slot } from '../mira2/poseClient';
 import { Icon } from './Icon';
@@ -42,7 +42,9 @@ interface Props {
 }
 
 export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }: Props) {
-  const [sessionKey] = useState(() => newKey());
+  // Stable for the group (the members' session ids): after a dashboard reload
+  // the pose service sees the SAME session registering again, not a new one.
+  const [sessionKey] = useState(() => groupSessionKey(members));
   const [registered, setRegistered] = useState<'pending' | 'ok' | 'failed'>('pending');
   const [enrollment, setEnrollment] = useState<EnrolledParticipant[]>([]);
   const [attempt, setAttempt] = useState(0);

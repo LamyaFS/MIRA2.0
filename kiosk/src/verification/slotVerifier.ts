@@ -54,6 +54,7 @@ export interface VerifierDeps {
 export const BOUT_WAIT_MS = 8_000;
 export const SAVE_WAIT_MS = 15_000;
 const FINALIZE_RETRY_MS = [2_000, 6_000];
+const START_RETRY_MS = [1_000, 3_000];
 // flush(): longest wait for pending finalize calls (bout saves + retries) before
 // the exercise is completed, skipped or ended. The server refuses to complete an
 // exercise with an attempt in progress (attempts_not_final), so a verified last
@@ -135,14 +136,21 @@ export class SlotVerifier {
   private open(attempt: Attempt) {
     const { key, setNumber, mode, cameraSource } = attempt;
     if (mode !== 'manual') void startSetBuffer(this.deps.pose, this.slot, this.exerciseCode, key);
-    const id = this.deps
-      .startSetAttempt(startAttemptBody({ sessionId: this.sessionId, sequenceNumber: this.sequenceNumber, setNumber, cameraSource, mode }))
-      .then((r) => {
+    const body = startAttemptBody({ sessionId: this.sessionId, sequenceNumber: this.sequenceNumber, setNumber, cameraSource, mode });
+    // Transient failures (network, 5xx: code null) are retried like finalize;
+    // a refusal with a code is final. Without an attempt the set's bouts are lost.
+    const id = (async () => {
+      for (let i = 0; ; i++) {
+        const r = await this.deps.startSetAttempt(body).catch(() => ({ ok: false as const, message: '', code: null }));
         if (r.ok) return r.value.attemptId;
-        this.deps.log?.('set attempt not started', { slot: this.slot, set: setNumber, code: r.code });
-        return null;
-      })
-      .catch(() => null);
+        const delay = START_RETRY_MS[i];
+        if (delay === undefined || (r.code !== null && r.code !== 'network')) {
+          this.deps.log?.('set attempt not started', { slot: this.slot, set: setNumber, code: r.code });
+          return null;
+        }
+        await this.deps.wait(delay);
+      }
+    })();
     this.attemptIds.set(key, id);
   }
 
@@ -167,6 +175,9 @@ export class SlotVerifier {
     this.set(state);
     const attempt = decision.attempt;
     if (decision.kind === 'accept') {
+      // The buffer opened for a camera set (e.g. laptop camera, "limited") is
+      // closed too: a running set blocks camera changes and participant updates.
+      if (attempt.mode !== 'manual') void stopSetBuffer(this.deps.pose, this.slot, key);
       this.finalize(attempt, 'unverified_manual', actualReps, null, decision.reason);
       return { kind: 'accepted', outcome: 'unverified_manual' };
     }

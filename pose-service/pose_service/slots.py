@@ -201,6 +201,13 @@ class SlotHub:
     def set_participants(self, session_key: str | None, participants: dict[str, list | None]) -> None:
         with self.lock:
             active = {s for s, c in self.contexts.items() if c.set is not None and c.set.active}
+            if active and participants and session_key is not None and session_key == self.session_key:
+                # The same session registering again (dashboard reloaded): the sets it
+                # opened before can never be stopped (their attempt keys are gone).
+                for s in active:
+                    self.contexts[s].set.active = False
+                    self.contexts[s].set.interrupted = True
+                active = set()
             if active and (session_key != self.session_key or not active <= set(participants)):
                 raise HubError(409, "set_active")
             if session_key != self.session_key or not participants:
@@ -230,9 +237,11 @@ class SlotHub:
             return slot in self.identity.slots
 
     def _participant(self, slot: str) -> SlotContext:
-        if slot not in self.identity.slots:
-            raise HubError(404, "unknown_slot")
-        return self.contexts[slot]
+        """The slot's context for sets and verification. Without participants
+        (individual session) slot A is the single person, as in _slot_status."""
+        if slot in self.identity.slots or (slot == "A" and not self.identity.slots):
+            return self.contexts[slot]
+        raise HubError(404, "unknown_slot")
 
     # ------------------------------------------------------------ face runner
     def face_needs(self) -> tuple[bool, bool]:

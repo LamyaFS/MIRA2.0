@@ -21,6 +21,7 @@ function harness(opts: {
   mode?: 'full' | 'limited' | 'manual';
   verify?: (key: string, slot: Slot) => Promise<VerifyAnswer>;
   attemptOk?: boolean;
+  startFailures?: number; // the first N start_set_attempt calls fail transiently (code null)
   scoring?: boolean | null;
   finalizeGate?: Promise<void>;
 } = {}) {
@@ -41,6 +42,7 @@ function harness(opts: {
     pose,
     startSetAttempt: async (body) => {
       starts.push(body);
+      if (opts.startFailures && starts.length <= opts.startFailures) return { ok: false, message: '', code: null };
       return opts.attemptOk === false
         ? { ok: false, message: 'no', code: 'refused' }
         : { ok: true, value: { attemptId: `att-${starts.length}`, attemptNumber: starts.length } };
@@ -85,6 +87,27 @@ test('verified: set/start, start_set_attempt, set/stop, verify, finalize verifie
   assert.equal(h.finals[0]!.attempt_id, 'att-1');
   assert.equal(h.finals[0]!.actual_reps, 10);
   assert.equal('score_unavailable_reason' in h.finals[0]!, false);
+});
+
+test('a transient start_set_attempt failure is retried, so the set keeps its attempt', async () => {
+  const h = harness({ scoring: true, startFailures: 2 });
+  const v = h.make();
+  await v.startSet(1);
+  assert.deepEqual(await v.complete(5), { kind: 'accepted', outcome: 'verified' });
+  await settled();
+  assert.equal(h.starts.length, 3);
+  assert.equal(h.finals.length, 1);
+  assert.equal(h.finals[0]!.attempt_id, 'att-3');
+});
+
+test('a refused start_set_attempt (with a code) is not retried', async () => {
+  const h = harness({ attemptOk: false });
+  const v = h.make();
+  await v.startSet(1);
+  await v.complete(5);
+  await settled();
+  assert.equal(h.starts.length, 1);
+  assert.equal(h.finals.length, 0);
 });
 
 test('scoring unavailable: a verified set is finalized with score_unavailable_reason "scoring_unavailable"', async () => {
@@ -171,6 +194,26 @@ test('webcam (limited): no recognition call, unverified_manual / no_depth', asyn
   await settled();
   assert.equal(h.verifies.length, 0);
   assert.deepEqual([h.finals[0]!.outcome, h.finals[0]!.score_unavailable_reason], ['unverified_manual', 'no_depth']);
+});
+
+test('webcam (limited): the set buffer opened at the start is stopped at Complete Set', async () => {
+  // A buffer left running blocks camera changes ("set_active") after the session.
+  const h = harness({ mode: 'limited' });
+  const v = h.make();
+  const key = await v.startSet(1);
+  await v.complete(5);
+  await settled();
+  assert.deepEqual(h.posts.map(([p]) => p), ['/v1/set/start', '/v1/set/stop']);
+  assert.deepEqual(h.posts[1], ['/v1/set/stop', { slot: 'A', attemptKey: key }]);
+});
+
+test('manual (no camera): no set buffer at all', async () => {
+  const h = harness({ mode: 'manual' });
+  const v = h.make();
+  await v.startSet(1);
+  await v.complete(5);
+  await settled();
+  assert.equal(h.posts.length, 0);
 });
 
 test('duplicate Complete Set taps: one verify, one finalize', async () => {
