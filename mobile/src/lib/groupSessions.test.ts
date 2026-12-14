@@ -70,8 +70,8 @@ test('the create body follows the contract; order = list order', () => {
   assert.deepEqual(createGroupBody(form({ name: ' Morning ', exercises: [exercise('e2', { instructions: '  slow  ' }), exercise('e1', { instructions: ' ' })] })), {
     action: 'create', name: 'Morning', patient_ids: ['p1', 'p2'], scheduled_for: TODAY,
     exercises: [
-      { exercise_id: 'e2', sequence_number: 1, sets: 2, repetitions: 10, rest_seconds: 30, instructions: 'slow' },
-      { exercise_id: 'e1', sequence_number: 2, sets: 2, repetitions: 10, rest_seconds: 30, instructions: null },
+      { exercise_id: 'e2', sets: 2, repetitions: 10, rest_seconds: 30, instructions: 'slow' },
+      { exercise_id: 'e1', sets: 2, repetitions: 10, rest_seconds: 30, instructions: null },
     ],
   });
   const screen = readFileSync(join(MOBILE, 'app/therapist/groups/new.tsx'), 'utf8');

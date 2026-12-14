@@ -316,16 +316,16 @@ export function validateGroupForm(
 }
 
 // The create body (CONTRACT: create {name, patient_ids[2..3], scheduled_for, exercises[]}).
-// The order of the plan is the order of the list.
+// The order of the plan is the order of the list (the server accepts exactly
+// exercise_id, sets, repetitions, rest_seconds, instructions per item).
 export function createGroupBody(form: GroupForm): Record<string, unknown> {
   return {
     action: 'create',
     name: form.name.trim(),
     patient_ids: form.patientIds,
     scheduled_for: form.scheduledFor,
-    exercises: form.exercises.map((e, index) => ({
+    exercises: form.exercises.map((e) => ({
       exercise_id: e.exerciseId,
-      sequence_number: index + 1,
       sets: e.sets,
       repetitions: e.repetitions,
       rest_seconds: e.restSeconds,
