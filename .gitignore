@@ -259,3 +259,6 @@ admin-pin*
 
 # MIRA2: all model files and third-party releases (MIRA15) stay out of git
 /models/
+
+# MIRA2 development simulation: local test artifacts (screenshots, videos, logs)
+/testing/

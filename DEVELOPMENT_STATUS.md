@@ -156,6 +156,68 @@ robot, real `robot-lobby` calls as patients):
   (0.5/s once identified). At 30 fps that drops ~2 frames per check. Not
   changed tonight (a smaller detection image would change face-ID accuracy).
 
+## Development simulation and visual end-to-end test (2026-12-14)
+
+A temporary, development-only simulation drives the REAL dashboard (Vite
+dev mode), local Supabase, Edge Functions and the real SlotHub / identity /
+rep counters / set buffers / Control API. Only the camera is replaced: synthetic
+people (joint positions), a synthetic recognizer, synthetic face codes and
+synthetic scores (hash `SYNTHETIC_SCORE_SHA256`). Phones are simulated by the
+same Edge Function calls the apps make. Details: `simulation/README.md`.
+
+It is NOT physical Kinect testing, face recognition accuracy testing,
+exercise recognition accuracy testing or clinical scoring validation.
+
+Isolation: separate pose service on 127.0.0.1:8779 (`config.sim.ini`; refuses
+8765-8768: agent, real service, voice client, voice assistant), separate dashboard on 5174 (`--mode simulation`, git-ignored
+`kiosk/.env.simulation`), labelled "DEVELOPMENT SIMULATION" on every screen;
+`SimulationBanner` is only loaded when `import.meta.env.DEV` and
+`VITE_MIRA_SIMULATION=true` (absent from the production build, checked).
+Synthetic accounts are local only and named "SIM … (synthetic)". Records
+cannot be deleted (immutable by design); "Stop & reset" ends/cancels open
+simulated sessions through the normal functions.
+
+Start (with Supabase, functions serve and the real services already running):
+```
+cd pose-service && .venv/Scripts/python -m pose_service.simulation --config config.sim.ini
+cd kiosk && npx vite --mode simulation --host 127.0.0.1 --port 5174 --strictPort
+node simulation/launcher.mjs            # http://127.0.0.1:5180
+node simulation/run.mjs <individual|group2|group3|navigation|errors|all> [--headless] [--speed N]
+```
+Artifacts (screenshots, video, log, results.json): `testing/simulation/`
+(git-ignored); summary in `testing/simulation/SUMMARY.md`.
+
+Real defects found by the simulation and fixed (with tests):
+* Individual sessions: `/v1/set/start` and `/v1/verify` returned
+  `unknown_slot` (no participants registered), so every individual set ended
+  `unverified_manual` and its bouts were rejected although scores were shown.
+  Slot A is now the single person (`slots.py`).
+* A transient failure of `start_set_attempt` (e.g. gateway 502) left a set
+  without an attempt; now retried (1 s, 3 s); refusals are not retried.
+* Group: set 1's attempt could be requested before `start_exercise` finished
+  (race); set 1 now starts after it.
+* Laptop camera (limited mode): Complete Set never stopped the pose-service
+  set buffer, so the camera could not be changed afterwards ("set running").
+* Dashboard reload during a group set: the identify screen showed "camera
+  service is not available" for good (new random sessionKey refused with 409
+  `set_active`; the old page's sets could never be stopped). The sessionKey is
+  now stable per group, and the same session registering again interrupts the
+  sets it opened before. Another session is still refused.
+* Duplicate React key in the AI score list after Repeat Set.
+* Layout: End Session / Start Session overlapped on the plan screen; in the
+  narrow group layout the demo collapsed over the patients' Complete Set
+  buttons; in the wide group layout Play/Replay Video overlapped the steps.
+* Session summary said "Automatic movement assessment is not connected"
+  although scores are shown per exercise.
+
+Observations, not changed (see SUMMARY.md): individual mode pauses counting
+while a second person is visible (documented single-person rule); a face saved
+during a group session is used from the next session only, and a slot whose
+identity breaks mid-exercise has no reconfirm control (count by hand); the
+"MIRA scores each group of 5" hint is also shown with the laptop camera; once
+(not reproduced in any later run) the individual dashboard froze during a rest
+and returned to the plan ("Continue Session"); minor clipping at 1280×800.
+
 ## Blockers / pending
 
 * MIRA15 release: delivered, validated and enabled (Kinect only).
@@ -170,7 +232,8 @@ robot, real `robot-lobby` calls as patients):
     development bypass (`npm run dev`) exists;
   - webcam fps fix not yet tried; face detection cost in the camera loop;
   - not yet run live: face enrollment/recognition with a person, exercise
-    sets and attempts, phone apps, navigation from the app;
+    sets and attempts, phone apps, navigation from the app (the flows ran
+    end to end in the development simulation, with synthetic people only);
   - Kinect path, mirror direction, MIRA15 on the registered 512x424 image and
     all thresholds unvalidated (physical testing tomorrow);
   - Edge Function integration tests not re-run since integration (33/33 per

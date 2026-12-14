@@ -6,7 +6,7 @@
 // active session via get_my_active_kiosk_session().
 
 import type { Session } from '@supabase/supabase-js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { adminItems } from './admin/visibility';
 import { AdminMenu } from './components/AdminMenu';
@@ -27,6 +27,11 @@ import { useFitToScreen } from './lib/fitToScreen';
 import { configError, supabase } from './lib/supabase';
 import { fetchMyActiveSession, fetchMyKioskName, fetchMyRole, signOut, unlinkRobot } from './services/kiosk';
 import type { KioskView } from './types';
+
+// DEVELOPMENT SIMULATION banner (`vite --mode simulation`): never in production
+// builds, where import.meta.env.DEV is false and the import is dropped.
+const SimulationBanner =
+  import.meta.env.DEV && import.meta.env.VITE_MIRA_SIMULATION === 'true' ? lazy(() => import('./simulation/SimulationBanner')) : null;
 
 // Header status pill: reflects the real state of this kiosk.
 function headerStatus(view: KioskView): { tone: HeaderTone; label: string } {
@@ -230,6 +235,11 @@ export default function App() {
 
   return (
     <div className="app" ref={appRef}>
+      {SimulationBanner ? (
+        <Suspense fallback={null}>
+          <SimulationBanner url={import.meta.env.VITE_MIRA_MONITOR_URL ?? 'http://127.0.0.1:8779'} />
+        </Suspense>
+      ) : null}
       <Backdrop />
       <KioskHeader status={headerStatus(view)} version={anyMira2(flags) ? '2.0' : undefined}>
         {adminMenuItems.length > 0 ? (

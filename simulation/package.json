@@ -1,0 +1,13 @@
+{
+  "name": "mira2-simulation",
+  "private": true,
+  "description": "DEVELOPMENT-ONLY visual simulation of MIRA2 (local stack only). Not part of any production build.",
+  "type": "module",
+  "scripts": {
+    "launcher": "node launcher.mjs",
+    "setup": "node setup.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0"
+  }
+}
