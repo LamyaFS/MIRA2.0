@@ -125,7 +125,12 @@ export function PrepareScreen({ exercise, index, total, busy, error, onBegin, on
     { id: 'play-audio', run: speech.listen, enabled: speech.supported && speech.hasContent && !speech.speaking },
     { id: 'stop-audio', run: speech.stop, enabled: speech.speaking },
   ]);
-  useAssistantContext({ screen: 'exercise instructions', exercise: exerciseTitle(exercise) });
+  useAssistantContext({
+    screen: 'exercise instructions',
+    exercise: exerciseTitle(exercise),
+    mode: 'individual',
+    exerciseDescription: exercise.instructions ?? null,
+  });
   return (
     <main className="screen prep">
       <header className="prep-head">
@@ -596,6 +601,8 @@ export function ExecuteScreen({
     reps: progress.repetitionsInSet,
     target: progress.prescribedRepetitions,
     lastScore: lastScored?.scored ? lastScored.ts : null,
+    mode: 'individual',
+    exerciseDescription: exercise.instructions ?? null,
     onResume: () => {
       const now = Date.now();
       trackerRef.current = { ...trackerRef.current, startMs: now, lastProgressMs: now };

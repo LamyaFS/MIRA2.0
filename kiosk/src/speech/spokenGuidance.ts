@@ -15,6 +15,7 @@
 
 import { instructionSteps } from '../lib/videoMedia.ts';
 import { noteSpoken } from '../voice/echo.ts';
+import { getPrefs } from '../voice/prefs.ts';
 
 export interface SpokenExercise {
   name: string | null | undefined;
@@ -167,6 +168,14 @@ export function pickLocalEnglishVoice<V extends BrowserVoice>(voices: V[]): V | 
   );
 }
 
+// MIRA 2.0: an on-device Arabic voice for Arabic text (assistant replies in Arabic). None installed
+// means the line is shown as a caption only.
+export function pickLocalArabicVoice<V extends BrowserVoice>(voices: V[]): V | null {
+  return voices.find((voice) => isOnDevice(voice) && /^ar([-_]|$)/i.test(voice.lang)) ?? null;
+}
+
+const ARABIC_TEXT = /[\u0600-\u06FF]/;
+
 // Returns an engine backed by window.speechSynthesis, or null when the browser
 // has no speech synthesis (the UI then explains that spoken guidance is unavailable).
 export function browserSpeechEngine(scope: unknown = typeof window === 'undefined' ? undefined : window): SpeechEngine | null {
@@ -178,6 +187,27 @@ export function browserSpeechEngine(scope: unknown = typeof window === 'undefine
   return {
     canSpeak: () => voice() !== null,
     speak(text, { onEnd, onError }) {
+      // MIRA 2.0: "Voice off" on the dashboard silences MIRA; the text stays on screen.
+      if (!getPrefs().voiceOn) {
+        onEnd();
+        return;
+      }
+      if (ARABIC_TEXT.test(text)) {
+        const arabic = pickLocalArabicVoice(synth.getVoices?.() ?? []);
+        if (!arabic) {
+          onEnd(); // caption only: never an English voice for Arabic text, never a network voice
+          return;
+        }
+        const utterance = new Utterance(text);
+        utterance.voice = arabic;
+        utterance.rate = SPEECH_RATE;
+        utterance.lang = arabic.lang;
+        utterance.onend = onEnd;
+        utterance.onerror = onError;
+        noteSpoken(text);
+        synth.speak(utterance);
+        return;
+      }
       const selected = voice();
       if (!selected) {
         onError(); // never fall back to a network voice

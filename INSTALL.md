@@ -166,7 +166,41 @@ In `mobile\.env`:
   `ipconfig`. The phone cannot reach `127.0.0.1` on the laptop;
 * `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` = the same publishable key as above.
 
-## 3. Daily start (four terminals)
+### 2.5 Voice and assistant (optional)
+
+The same speech and language models as the original MIRA robot, run on the laptop's
+microphone and speakers. Details: `docs/mira2/voice-assistant.md`.
+
+```powershell
+cd C:\Projects\MIRA2
+powershell -ExecutionPolicy Bypass -File scripts\setup-voice.ps1   # ~700 MB into models\, SHA-256 checked
+py -3.12 -m venv voice-service\.venv
+voice-service\.venv\Scripts\pip install numpy sounddevice vosk
+copy voice-service\config.example.ini voice-service\config.ini       # fix the two C:/Projects/MIRA2 paths if needed
+copy assistant-service\config.example.ini assistant-service\config.ini
+```
+
+## 3. Daily start
+
+### One command
+
+Start Docker Desktop first, then:
+
+```powershell
+cd C:\Projects\MIRA2
+scripts\start-mira2.cmd            # Supabase, Edge Functions, voice + assistant, pose, dashboard
+scripts\start-mira2.cmd -NoVoice   # the same without microphone and assistant
+scripts\stop-mira2.cmd             # stops only what start-mira2 started (Supabase keeps running)
+scripts\stop-mira2.cmd -Supabase   # also `supabase stop` if start-mira2 started it (data is kept)
+```
+
+* Anything already running on its port is left alone, and `stop-mira2` never stops it.
+* Each service is health-checked; logs are in `logs\mira2\` (git-ignored).
+* The simulation (8779 / 5174) is never started. The mobile app is started by hand (Terminal 4 below).
+* With voice on, the dashboard shows Mic / Voice / EN-AR buttons bottom left. Say
+  "MIRA, …" to talk to her; exact commands ("next exercise") work without her name.
+
+### By hand (four terminals)
 
 Start Docker Desktop first.
 

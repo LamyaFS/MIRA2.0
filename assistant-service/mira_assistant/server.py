@@ -6,7 +6,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import Config
-from .logic import Assistant, RequestError, parse_turn
+from .logic import KEY, Assistant, RequestError, parse_turn
 
 log = logging.getLogger("mira.assistant")
 
@@ -62,7 +62,7 @@ class AssistantHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._allowed():
             return self._reply(403, {"code": "invalid_request"})
-        if self.path != "/v1/assistant/turn":
+        if self.path not in ("/v1/assistant/turn", "/v1/assistant/forget"):
             return self._reply(404, {"code": "not_found"})
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return self._reply(415, {"code": "unsupported_media_type"})
@@ -73,13 +73,21 @@ class AssistantHandler(BaseHTTPRequestHandler):
         if not 0 < length <= MAX_BODY:
             return self._reply(413 if length > MAX_BODY else 400, {"code": "invalid_request"})
         try:
-            turn = parse_turn(json.loads(self.rfile.read(length).decode("utf-8")))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if self.path == "/v1/assistant/forget":
+                # End of a session: its conversation memory is dropped at once.
+                key = body.get("conversation") if isinstance(body, dict) else None
+                if not isinstance(key, str) or not KEY.fullmatch(key):
+                    raise RequestError("bad conversation key")
+                self.server.assistant.memory.forget(key)
+                return self._reply(200, {"ok": True})
+            turn = parse_turn(body)
         except (ValueError, RequestError):
             return self._reply(400, {"code": "invalid_request"})
         result = self.server.assistant.turn(turn)
         # Never log what the patient said or the reply: only the outcome.
-        log.info("turn of %d characters on %s -> %s %s", len(turn["text"]), turn["screen"], result["kind"],
-                 result["command"] or "")
+        log.info("turn of %d characters on %s (%s) -> %s %s", len(turn["text"]), turn["screen"],
+                 result["language"], result["kind"], result["command"] or "")
         return self._reply(200, result)
 
     do_PUT = do_DELETE = do_PATCH = lambda self: self._reply(405, {"code": "method_not_allowed"})  # noqa: E731

@@ -979,6 +979,21 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 }
 .voice-badge .icon { width: 1.4rem; height: 1.4rem; }
 .voice-badge-on { background: var(--green-soft); color: var(--green-text); }
+/* MIRA 2.0: always-visible microphone / voice / language controls and the staff alert. */
+.voice-controls {
+  position: fixed; left: 1.2rem; bottom: 1.2rem; z-index: 30; display: flex; align-items: center; gap: 0.6rem;
+}
+.voice-controls .voice-badge { position: static; }
+.voice-toggle {
+  padding: 0.5rem 1rem; border-radius: 999px; font-size: 1.1rem; font-weight: 700; cursor: pointer;
+  background: #fff; color: var(--navy); border: 1px solid var(--line-strong);
+}
+.voice-toggle[aria-pressed="false"] { background: var(--danger-soft); color: var(--danger); }
+.staff-alert {
+  position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; gap: 1.2rem;
+  align-items: center; padding: 1rem 1.6rem; border-radius: 1rem; background: #b3261e; color: #fff;
+  font-size: 1.5rem; font-weight: 800; box-shadow: var(--shadow-card);
+}
 .voice-toast {
   position: fixed; top: 7.5rem; left: 50%; transform: translateX(-50%); z-index: 35; margin: 0;
   max-width: min(60rem, calc(100vw - 4rem)); padding: 1rem 1.8rem; border-radius: 1.4rem;

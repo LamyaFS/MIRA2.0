@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import Config
 from .events import EventLog
+from .recognizer import Gate
 
 AFTER_PATH = re.compile(r"/v1/voice/after/(\d{1,9})")
 
@@ -15,8 +16,10 @@ class VoiceServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, config: Config, events: EventLog, health: Callable[[], dict], port: int | None = None):
+    def __init__(self, config: Config, events: EventLog, health: Callable[[], dict], port: int | None = None,
+                 gate: Gate | None = None):
         self.config = config
+        self.gate = gate or Gate(config.echo_tail_ms)
         self.events = events
         self.health = health
         super().__init__((config.listen_host, config.listen_port if port is None else port), VoiceHandler)
@@ -38,8 +41,8 @@ class VoiceHandler(BaseHTTPRequestHandler):
         if not self._host_ok() or origin not in self.server.config.allowed_origins:
             return self._reply(403, {"code": "invalid_request"})
         self._reply(204, None, {
-            "Access-Control-Allow-Methods": "GET",
-            "Access-Control-Allow-Headers": "X-MIRA-Agent",
+            "Access-Control-Allow-Methods": "GET, POST",
+            "Access-Control-Allow-Headers": "Content-Type, X-MIRA-Agent",
             "Access-Control-Max-Age": "600",
             **({"Access-Control-Allow-Private-Network": "true"}
                if self.headers.get("Access-Control-Request-Private-Network") == "true" else {}),
@@ -63,9 +66,35 @@ class VoiceHandler(BaseHTTPRequestHandler):
         return self._reply(404, {"code": "not_found"})
 
     def do_POST(self) -> None:
+        """MIRA 2.0: POST /v1/voice/state {"micEnabled"?: bool, "speaking"?: bool} from the dashboard."""
+        origin = self.headers.get("Origin")
+        if (not self._host_ok() or (origin is not None and origin not in self.server.config.allowed_origins)
+                or self.headers.get("X-MIRA-Agent") != "1"):
+            return self._reply(403, {"code": "invalid_request"})
+        if self.path != "/v1/voice/state":
+            return self._reply(405, {"code": "method_not_allowed"})
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self._reply(415, {"code": "unsupported_media_type"})
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+            if not 0 < length <= 256:
+                raise ValueError("size")
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(body, dict) or set(body) - {"micEnabled", "speaking"} or not all(
+                    isinstance(v, bool) for v in body.values()):
+                raise ValueError("fields")
+        except ValueError:
+            return self._reply(400, {"code": "invalid_request"})
+        if "micEnabled" in body:
+            self.server.gate.set_mic(body["micEnabled"])
+        if "speaking" in body:
+            self.server.gate.set_speaking(body["speaking"])
+        return self._reply(200, self.server.gate.state())
+
+    def _refuse(self) -> None:
         self._reply(405, {"code": "method_not_allowed"})
 
-    do_PUT = do_DELETE = do_PATCH = do_POST  # noqa: N815
+    do_PUT = do_DELETE = do_PATCH = _refuse  # noqa: N815
 
     def _host_ok(self) -> bool:
         return self.headers.get("Host") in self.server.allowed_hosts

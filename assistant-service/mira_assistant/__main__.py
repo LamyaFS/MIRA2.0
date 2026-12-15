@@ -7,7 +7,7 @@ import time
 
 from .config import ConfigError, load_config
 from .llm import Llm
-from .logic import Assistant, parse_turn
+from .logic import Assistant, Memory, parse_turn
 from .server import AssistantServer
 
 log = logging.getLogger("mira.assistant")
@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refusing to start: {error}", file=sys.stderr)
         return 2
     llm = Llm(config.llm_url, config.timeout_s)
-    assistant = Assistant(llm)
+    assistant = Assistant(llm, Memory(config.memory_turns, config.memory_minutes), config.language)
     if args.command == "ask":
         turn = parse_turn({"text": args.text or "I feel a bit tired", "screen": args.screen,
                            "commands": [{"id": "add-one", "does": "add one repetition to the count"},
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     def health() -> dict:
-        return {"ok": True, "llmError": llm.last_error, "time": round(time.monotonic(), 3)}
+        return {"ok": True, "llmError": llm.last_error, "language": config.language, "time": round(time.monotonic(), 3)}
 
     server = AssistantServer(config, assistant, health)
     log.info("assistant on %s:%d, llm %s", config.listen_host, config.listen_port, config.llm_url)

@@ -174,3 +174,21 @@ class EverythingToWhisper(unittest.TestCase):
             path = Path(tmp) / "v.ini"
             path.write_text("[voice]\nmodel_path = /m\nphrases_file = /p\nwhisper_all = true\n", encoding="utf-8")
             self.assertTrue(load_config(str(path)).whisper_all)
+
+
+class WhisperDown(unittest.TestCase):
+    def test_vosk_text_is_used_when_whisper_fails(self):
+        rec = Recognizer("/m", RATE, None, 0.5, factory=lambda rate, grammar: FakeRec(
+            [words(("start", 0.8, 0, 0.3))]), command_confidence=0.6, whisper_all=True)
+        unsure = list(rec.feed([b"end"]))[0]
+        self.assertEqual(unsure.fallback.text, "start")
+
+        def broken(*a):
+            raise OSError("connection refused")
+
+        got = []
+        worker = TranscribeWorker(Transcriber("u", RATE, 400, 200, post=broken), got.append)
+        worker.submit(speech(), unsure.fallback)
+        with self.assertLogs("mira.voice.whisper", "WARNING"):
+            worker.run_one(*worker._queue.get_nowait())
+        self.assertEqual((got[0].text, got[0].source), ("start", "vosk"))

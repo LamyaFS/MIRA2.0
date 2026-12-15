@@ -27,6 +27,9 @@ class Config:
     min_audio_ms: int = 400
     min_rms: float = 200.0
     whisper_all: bool = False
+    # MIRA 2.0 (laptop: speakers next to the microphone): audio heard while MIRA speaks, and for
+    # this long after, is replaced by silence. The dashboard reports when it speaks.
+    echo_tail_ms: int = 700
 
     def validate(self) -> "Config":
         if self.listen_host != "127.0.0.1":
@@ -40,8 +43,11 @@ class Config:
             value = getattr(self, name)
             if not (PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()):
                 raise ConfigError(f"{name} must be an absolute path")
-        if not re.fullmatch(r"[A-Za-z0-9_:,=.\-]{1,80}", self.device):
-            raise ConfigError("device must be an ALSA device name such as default or plughw:CARD=microphone,DEV=0")
+        # ALSA names on the Jetson (plughw:CARD=microphone,DEV=0); on Windows "default" or part of the
+        # input device's name as Windows shows it (e.g. "Microphone Array").
+        if not re.fullmatch(r"[A-Za-z0-9_:,=.\-]([A-Za-z0-9_:,=.\- ()]{0,78}[A-Za-z0-9_:,=.\-)])?", self.device):
+            raise ConfigError("device must be an ALSA device name such as default or plughw:CARD=microphone,DEV=0, "
+                              "or (Windows) default or part of the microphone's name")
         if self.sample_rate not in (8000, 16000, 22050, 44100, 48000):
             raise ConfigError("sample_rate must be 8000, 16000, 22050, 44100 or 48000")
         if not (0.0 <= self.min_confidence <= 1.0):
@@ -54,6 +60,8 @@ class Config:
             raise ConfigError("min_audio_ms must be 100-5000")
         if not (0.0 <= self.min_rms <= 10000.0):
             raise ConfigError("min_rms must be 0-10000")
+        if not (0 <= self.echo_tail_ms <= 3000):
+            raise ConfigError("echo_tail_ms must be 0-3000")
         return self
 
 
@@ -70,7 +78,7 @@ def load_config(path: str) -> Config:
     sec = parser["voice"]
     known = {"model_path", "phrases_file", "device", "sample_rate", "grammar", "min_confidence", "listen_host",
              "listen_port", "allowed_origins", "whisper_url", "command_confidence", "min_audio_ms", "min_rms",
-             "whisper_all"}
+             "whisper_all", "echo_tail_ms"}
     unknown = set(sec) - known
     if unknown:
         raise ConfigError(f"[voice] unknown keys: {', '.join(sorted(unknown))}")
@@ -92,6 +100,7 @@ def load_config(path: str) -> Config:
             min_audio_ms=int(sec.get("min_audio_ms", d.min_audio_ms)),
             min_rms=float(sec.get("min_rms", d.min_rms)),
             whisper_all=sec.getboolean("whisper_all", fallback=d.whisper_all),
+            echo_tail_ms=int(sec.get("echo_tail_ms", d.echo_tail_ms)),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

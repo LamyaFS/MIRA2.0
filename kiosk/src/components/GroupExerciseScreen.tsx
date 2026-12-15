@@ -52,7 +52,9 @@ import type { Mira2Flags } from '../mira2/flags';
 import type { Slot } from '../mira2/poseClient';
 import { boutWarningText, observeRepetitions, startBouts, WarningGate, type BoutTracker } from '../monitoring/bouts';
 import { monitorConfig } from '../monitoring/env';
-import { browserSpeechEngine, SpokenGuidanceController } from '../speech/spokenGuidance';
+import { browserSpeechEngine } from '../speech/spokenGuidance';
+import { useAssistantContext } from '../voice/registry';
+import { SpeechQueue } from '../voice/speechQueue';
 import type { KioskSessionExercise } from '../types';
 import { verifierDeps } from '../verification/deps';
 import { SlotVerifier } from '../verification/slotVerifier';
@@ -120,7 +122,8 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   const [busy, setBusy] = useState<Partial<Record<Slot, boolean>>>({});
   const [staffSkip, setStaffSkip] = useState<Slot | null>(null);
   const [demo, setDemo] = useState(false);
-  const [voice] = useState(() => new SpokenGuidanceController(browserSpeechEngine(), () => undefined));
+  // One queue for all patients: lines never cut each other off; safety first, stale lines dropped.
+  const [voice] = useState(() => new SpeechQueue(browserSpeechEngine()));
   const repsRef = useRef<Partial<Record<Slot, SlotRepsState>>>({});
   const boutRef = useRef<Partial<Record<Slot, BoutTracker>>>({});
   const visRef = useRef<Partial<Record<Slot, VisibilityTracker>>>({});
@@ -131,6 +134,16 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   const participants = useParticipants(api, !manual);
   const cameraIssue = useCameraIssue(participants.state, participants.fresh, !manual);
   const member = (slot: Slot) => members.find((m) => m.slot === slot)!;
+  // MIRA 2.0 assistant context for a shared screen: no names, no scores, no per-patient numbers.
+  useAssistantContext({
+    screen: 'group exercise',
+    exercise: exerciseTitle(exercise),
+    mode: 'group',
+    patients: members.length,
+    exerciseDescription: exercise.instructions ?? null,
+    exercisesDone: index - 1,
+    exercisesTotal: total,
+  });
   // Per-slot recovery state.
   const [paused, setPaused] = useState<Partial<Record<Slot, boolean>>>({});
   const pausedRef = useRef(paused);
@@ -213,7 +226,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         if (result.check.result === 'different_exercise' && mounted.current && gates.get(slot)?.allow(Date.now(), bout.startMs)) {
           const text = boutWarningText(exercise.name);
           setNotices((all) => ({ ...all, [slot]: { text, sinceMs: Date.now() } }));
-          voice.speak([`${labels[slot]}. ${text}`]);
+          voice.say(`${labels[slot]}. ${text}`, { priority: 'identity', key: `${slot}:warning` });
         }
         const attemptId = verifier && key ? await verifier.attemptIdFor(key) : undefined;
         if (verifier && !attemptId) return; // saved only with its attempt
@@ -295,7 +308,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
       if (started.length > 0) {
         setRun(next);
         for (const slot of started) startSlotSet(slot, slotRun(next, slot)!.progress.currentSet);
-        voice.speak(started.map((slot) => `${labels[slot]}, next set.`));
+        for (const slot of started) voice.say(`${labels[slot]}, next set.`, { key: slot });
       }
       setNotices((all) => {
         const keep = Object.fromEntries(Object.entries(all).filter(([, n]) => n && now - n.sinceMs < NOTICE_MS));
@@ -329,11 +342,11 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         await verifiers.get(slot)?.flush();
         return api.updateSession({ action: 'complete_exercise', sessionId: m.sessionId, sequenceNumber: exercise.sequenceNumber, ...values });
       });
-      voice.speak([`${labels[slot]}, well done. You finished this exercise.`]);
+      voice.say(`${labels[slot]}, well done. You finished this exercise.`, { priority: 'encouragement', key: slot });
     } else if (s.phase === 'exercising') {
       startSlotSet(slot, s.progress.currentSet);
     } else if (s.phase === 'resting') {
-      voice.speak([`${labels[slot]}, set ${setNumber} complete. Rest now.`]);
+      voice.say(`${labels[slot]}, set ${setNumber} complete. Rest now.`, { key: slot });
     }
   }
 
@@ -443,7 +456,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   const takeBreak = (slot: Slot) => {
     setPaused((p) => ({ ...p, [slot]: true }));
     setForcedRecovery((f) => ({ ...f, [slot]: false }));
-    voice.speak([`${labels[slot]}, take your time. Tap continue when you are ready.`]);
+    voice.say(`${labels[slot]}, take your time. Tap continue when you are ready.`, { key: slot });
   };
 
   const resume = (slot: Slot) => {

@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Icon } from '../components/Icon';
 import { browserSpeechEngine } from '../speech/spokenGuidance';
-import { askAssistant, buildTurn, type AssistantContext } from './assistant';
+import { askAssistant, buildTurn, forgetConversation, type AssistantContext } from './assistant';
 import { overlapsOwnSpeech, pollVoice, type HeardEvent } from './client';
 import { soundsLikeOwnSpeech } from './echo';
 import { exactCommand, matchCommand } from './match';
+import { addressedToMira } from './wake';
+import { getPrefs, OFFLINE_PHRASE, onPrefs, postVoiceState, setPrefs, STAFF_ALERT_TEXT, type VoicePrefs } from './prefs';
 import {
   activeCommands,
   assistantSettings,
@@ -24,9 +26,14 @@ const SPEECH_CHECK_MS = 150;
 const CONFIRM_TIMEOUT_MS = 10_000;
 const TOAST_MS = 3000;
 const REPLY_TOAST_MS = 8000;
+const LISTENING = "Yes? I'm listening.";
+const LISTEN_WINDOW_MS = 10_000;
 
 type Toast = { label: string; text: string; tone: 'hit' | 'miss' | 'mira'; at: number; ms: number };
 type Rest = { reply: string; urgent: boolean; onResume?: () => void; end?: VoiceCommand };
+// MIRA 2.0: screens where no patient is in a session; the conversation memory starts again after them.
+const NO_PATIENT = /idle|welcome/i;
+const newConversation = () => `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const [config] = useState(voiceSettings);
@@ -36,11 +43,16 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const lastSpeech = useRef(0);
   const asking = useRef(false);
+  const listeningUntil = useRef(0);
   const confirmTimer = useRef<number | null>(null);
   const runRef = useRef<(command: VoiceCommand) => void>(() => undefined);
   const [online, setOnline] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [rest, setRest] = useState<Rest | null>(null);
+  const [prefs, setPrefsState] = useState<VoicePrefs>(getPrefs);
+  const [staffAlert, setStaffAlert] = useState<string | null>(null);
+  const conversation = useRef(newConversation());
+  const atIdle = useRef(false);
   const [registry] = useState<Registry>(() => ({
     nextKey: () => ++counter.current,
     set: (key, entry) => {
@@ -56,16 +68,38 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       const known = contexts.current.get(key);
       contexts.current.set(key, { order: known?.order ?? ++counter.current, context });
+      const idle = NO_PATIENT.test(context.screen);
+      if (idle && !atIdle.current) {
+        // Back to the idle/welcome screen: the previous patient's short memory is dropped.
+        void forgetConversation(assistant.url, conversation.current);
+        conversation.current = newConversation();
+      }
+      atIdle.current = idle;
     },
   }));
 
+  useEffect(() => onPrefs(setPrefsState), []);
+
+  // The microphone setting is enforced by the voice service; sent again whenever it comes back online.
+  useEffect(() => {
+    if (!config.enabled || !online) return;
+    void postVoiceState(config.url, { micEnabled: prefs.micOn });
+  }, [config, online, prefs.micOn]);
+
   useEffect(() => {
     if (!config.enabled) return;
+    let speaking = false;
     const timer = window.setInterval(() => {
-      if (window.speechSynthesis?.speaking) lastSpeech.current = Date.now();
+      const now = window.speechSynthesis?.speaking === true;
+      if (now) lastSpeech.current = Date.now();
+      if (now !== speaking) {
+        // Echo gate: the voice service ignores the microphone while MIRA talks (laptop speakers).
+        speaking = now;
+        void postVoiceState(config.url, { speaking: now });
+      }
     }, SPEECH_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [config.enabled]);
+  }, [config]);
 
   useEffect(() => {
     if (!toast) return;
@@ -113,9 +147,20 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       asking.current = true;
       const commands = activeCommands(entries.current.values());
       const context = latestContext(contexts.current.values());
-      void askAssistant(assistant.url, buildTurn(event.text, context, commands.map((c) => c.id)))
+      const { language } = getPrefs();
+      const turn = buildTurn(event.text, context, commands.map((c) => c.id), {
+        language,
+        conversation: conversation.current,
+      });
+      void askAssistant(assistant.url, turn)
         .then((answer) => {
-          if (!answer) return;
+          if (!answer) {
+            // Assistant unreachable: a fixed phrase instead of silence; exact commands still work.
+            say(OFFLINE_PHRASE[language]);
+            setToast({ label: 'MIRA', text: OFFLINE_PHRASE[language], tone: 'mira', at: Date.now(), ms: REPLY_TOAST_MS });
+            return;
+          }
+          if (answer.alert) setStaffAlert(STAFF_ALERT_TEXT[answer.language]);
           if (answer.kind === 'command') {
             const command = activeCommands(entries.current.values()).find((c) => c.id === answer.command);
             if (!command) return;
@@ -138,6 +183,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     };
 
     const handle = (event: HeardEvent, receivedMs: number) => {
+      if (!getPrefs().micOn) return; // heard just before the microphone was switched off
       if (soundsLikeOwnSpeech(event.text, receivedMs)) return;
       const whileTalking = overlapsOwnSpeech(event, receivedMs, lastSpeech.current);
       const commands = activeCommands(entries.current.values());
@@ -151,8 +197,22 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (whileTalking) return;
-      setToast({ label: assistant.enabled ? 'Heard' : 'Not a command', text: event.text, tone: 'miss', at: receivedMs, ms: TOAST_MS });
-      if (assistant.enabled) askMira(event, receivedMs);
+      if (!assistant.enabled) {
+        setToast({ label: 'Not a command', text: event.text, tone: 'miss', at: receivedMs, ms: TOAST_MS });
+        return;
+      }
+      const named = addressedToMira(event.text);
+      const forMira = named ?? (receivedMs < listeningUntil.current ? event.text : null);
+      listeningUntil.current = 0;
+      if (forMira === null) return;
+      setToast({ label: 'Heard', text: event.text, tone: 'miss', at: receivedMs, ms: TOAST_MS });
+      if (!forMira) {
+        say(LISTENING, () => {
+          listeningUntil.current = Date.now() + LISTEN_WINDOW_MS;
+        });
+        return;
+      }
+      askMira({ ...event, text: forMira }, receivedMs);
     };
 
     let stopped = false;
@@ -200,11 +260,35 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   return (
     <VoiceContext.Provider value={registry}>
       {children}
+      {staffAlert ? (
+        <div className="staff-alert" role="alert">
+          <span>{staffAlert}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStaffAlert(null)}>
+            Staff checked
+          </button>
+        </div>
+      ) : null}
       {rest ? <RestPanel rest={rest} onResume={resume} onEnd={rest.end ? endFromRest : undefined} /> : null}
       {config.enabled ? (
-        <span className={`voice-badge ${online ? 'voice-badge-on' : ''}`} role="status">
-          <Icon name="volume" /> {online ? 'Listening' : 'Voice off'}
-        </span>
+        <div className="voice-controls">
+          <span className={`voice-badge ${online && prefs.micOn ? 'voice-badge-on' : ''}`} role="status">
+            <Icon name="volume" /> {!online ? 'Voice off' : prefs.micOn ? 'Listening' : 'Mic off'}
+          </span>
+          <button type="button" className="voice-toggle" aria-pressed={prefs.micOn} onClick={() => setPrefs({ micOn: !prefs.micOn })}>
+            {prefs.micOn ? 'Mic on' : 'Mic off'}
+          </button>
+          <button type="button" className="voice-toggle" aria-pressed={prefs.voiceOn} onClick={() => setPrefs({ voiceOn: !prefs.voiceOn })}>
+            {prefs.voiceOn ? 'Voice on' : 'Voice muted'}
+          </button>
+          <button
+            type="button"
+            className="voice-toggle"
+            aria-label="Assistant language"
+            onClick={() => setPrefs({ language: prefs.language === 'en' ? 'ar' : 'en' })}
+          >
+            {prefs.language === 'en' ? 'EN' : 'عربي'}
+          </button>
+        </div>
       ) : null}
       {toast ? (
         <p className={`voice-toast ${toast.tone === 'miss' ? 'voice-toast-miss' : ''} ${toast.tone === 'mira' ? 'voice-toast-mira' : ''}`} role="status" aria-live="polite">

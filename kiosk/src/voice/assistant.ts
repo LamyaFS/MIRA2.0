@@ -27,6 +27,17 @@ export interface AssistantContext {
   target?: number | null;
   lastScore?: number | null;
   onResume?: () => void;
+  // MIRA 2.0 (all optional; the assistant service ignores what it does not know).
+  mode?: 'individual' | 'group';
+  patients?: number | null;
+  // First name for a personal greeting: individual sessions only, never sent in group mode.
+  patientName?: string | null;
+  exerciseDescription?: string | null;
+  restSeconds?: number | null;
+  exercisesDone?: number | null;
+  exercisesTotal?: number | null;
+  lastEvent?: string | null;
+  conversation?: string | null;
 }
 
 export const ANSWER_KINDS = ['command', 'reply', 'safety', 'rest', 'none'] as const;
@@ -37,6 +48,10 @@ export interface AssistantAnswer {
   reply: string | null;
   pause: boolean;
   report: string | null;
+  // MIRA 2.0: staff must be alerted (pain, dizziness, ...), reply language, fixed offline reply.
+  alert: boolean;
+  language: 'en' | 'ar';
+  offline: boolean;
 }
 
 export const COMMAND_HELP: Record<VoiceCommandId, string> = {
@@ -65,8 +80,14 @@ export const COMMAND_HELP: Record<VoiceCommandId, string> = {
   resume: 'the patient feels fine and wants to continue after resting',
 };
 
-export function buildTurn(text: string, context: AssistantContext | null, commands: readonly VoiceCommandId[]) {
+export function buildTurn(
+  text: string,
+  context: AssistantContext | null,
+  commands: readonly VoiceCommandId[],
+  extra: { language?: 'en' | 'ar'; conversation?: string } = {},
+) {
   const ctx = context ?? { screen: 'unknown' };
+  const group = ctx.mode === 'group';
   return {
     text,
     screen: ctx.screen,
@@ -76,8 +97,18 @@ export function buildTurn(text: string, context: AssistantContext | null, comman
     sets: ctx.sets ?? null,
     reps: ctx.reps ?? null,
     target: ctx.target ?? null,
-    lastScore: ctx.lastScore ?? null,
+    lastScore: group ? null : (ctx.lastScore ?? null),
     commands: [...new Set(commands)].map((id) => ({ id, does: COMMAND_HELP[id] })),
+    mode: ctx.mode ?? 'individual',
+    patients: ctx.patients ?? null,
+    patientName: group ? null : (ctx.patientName ?? null),
+    exerciseDescription: ctx.exerciseDescription ?? null,
+    restSeconds: ctx.restSeconds ?? null,
+    exercisesDone: ctx.exercisesDone ?? null,
+    exercisesTotal: ctx.exercisesTotal ?? null,
+    lastEvent: ctx.lastEvent ?? null,
+    language: extra.language ?? 'en',
+    conversation: ctx.conversation ?? extra.conversation ?? null,
   };
 }
 
@@ -91,7 +122,16 @@ export function parseAnswer(value: unknown): AssistantAnswer | null {
   if (kind === 'command' && command === null) return null;
   if ((kind === 'reply' || kind === 'safety' || kind === 'rest') && reply === null) return null;
   const report = typeof r.report === 'string' && /^[a-z]{1,20}$/.test(r.report) ? r.report : null;
-  return { kind, command, reply, pause: r.pause === true, report };
+  return {
+    kind,
+    command,
+    reply,
+    pause: r.pause === true,
+    report,
+    alert: r.alert === true,
+    language: r.language === 'ar' ? 'ar' : 'en',
+    offline: r.offline === true,
+  };
 }
 
 export async function askAssistant(
@@ -117,5 +157,21 @@ export async function askAssistant(
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// Forgets the short conversation memory for this key (new patient or session end).
+export async function forgetConversation(baseUrl: string, conversation: string, fetchImpl: typeof fetch = (...args) => fetch(...args)) {
+  try {
+    await fetchImpl(`${baseUrl}/v1/assistant/forget`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-MIRA-Agent': '1' },
+      body: JSON.stringify({ conversation }),
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+  } catch {
+    // memory also expires on its own after a few minutes
   }
 }

@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import sys
+import threading
+import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
@@ -17,6 +20,7 @@ MAX_UTTERANCE_S = 12
 @dataclass(frozen=True)
 class Unsure:
     audio: bytes
+    fallback: Utterance | None = None
 
 
 def is_confident(raw: str, command_confidence: float) -> bool:
@@ -84,10 +88,10 @@ class Recognizer:
         if self._command_confidence is None:
             return parse_result(raw, self._min_confidence)
         if self._whisper_all:
-            return Unsure(audio) if heard_anything(raw) else None
+            return Unsure(audio, parse_result(raw, 0.0)) if heard_anything(raw) else None
         if is_confident(raw, self._command_confidence):
             return parse_result(raw, 0.0)
-        return Unsure(audio) if heard_anything(raw) else None
+        return Unsure(audio, parse_result(raw, 0.0)) if heard_anything(raw) else None
 
     def feed(self, chunks: Iterable[bytes]) -> Iterator[Utterance | Unsure]:
         audio = bytearray()
@@ -121,3 +125,65 @@ def microphone_chunks(device: str, sample_rate: int, popen=subprocess.Popen) -> 
     finally:
         process.kill()
         process.wait(timeout=5)
+
+
+def sounddevice_chunks(device: str, sample_rate: int, sd=None) -> Iterator[bytes]:
+    """Windows (and any PortAudio system): the same 16-bit mono chunks as arecord, from the
+    sounddevice package. `device` is "default" or part of the input device's name."""
+    if sd is None:
+        import sounddevice as sd  # noqa: PLC0415 - only needed on Windows
+    chosen = None if device == "default" else device
+    frames = CHUNK_BYTES // 2
+    with sd.RawInputStream(samplerate=sample_rate, channels=1, dtype="int16", device=chosen,
+                           blocksize=frames) as stream:
+        while True:
+            data, _overflowed = stream.read(frames)
+            chunk = bytes(data)
+            if not chunk:
+                raise RuntimeError("microphone stopped: no audio")
+            yield chunk
+
+
+def default_chunks(device: str, sample_rate: int) -> Iterator[bytes]:
+    if sys.platform == "win32":
+        return sounddevice_chunks(device, sample_rate)
+    return microphone_chunks(device, sample_rate)
+
+
+class Gate:
+    """MIRA 2.0: the dashboard can switch the microphone off, and tells the service while MIRA is
+    speaking. Audio while muted (plus `tail_ms` after) becomes silence, so MIRA does not hear its own
+    voice through the laptop's speakers; with the microphone off nothing is captured at all."""
+
+    def __init__(self, tail_ms: int = 700, clock=time.monotonic):
+        self.tail_s = tail_ms / 1000.0
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.mic_enabled = True
+        self._speaking = False
+        self._quiet_until = 0.0
+        self.changed = threading.Event()
+
+    def set_mic(self, enabled: bool) -> None:
+        with self._lock:
+            self.mic_enabled = bool(enabled)
+        self.changed.set()
+
+    def set_speaking(self, speaking: bool) -> None:
+        with self._lock:
+            self._speaking = bool(speaking)
+            if not speaking:
+                self._quiet_until = self._clock() + self.tail_s
+
+    def muted(self) -> bool:
+        with self._lock:
+            return self._speaking or self._clock() < self._quiet_until
+
+    def state(self) -> dict:
+        return {"micEnabled": self.mic_enabled, "muted": self.muted()}
+
+    def filter(self, chunks: Iterable[bytes]) -> Iterator[bytes]:
+        for chunk in chunks:
+            if not self.mic_enabled:
+                return
+            yield bytes(len(chunk)) if self.muted() else chunk

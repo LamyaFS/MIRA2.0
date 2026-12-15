@@ -105,22 +105,22 @@ class TranscribeWorker:
         self.transcriber = transcriber
         self._deliver = deliver
         self._clock = clock
-        self._queue: queue.Queue[tuple[bytes, float] | None] = queue.Queue(maxsize=max_pending)
+        self._queue: queue.Queue[tuple[bytes, float, Utterance | None] | None] = queue.Queue(maxsize=max_pending)
         self.last_error: str | None = None
         self._thread: threading.Thread | None = None
 
-    def submit(self, pcm: bytes) -> bool:
+    def submit(self, pcm: bytes, fallback: Utterance | None = None) -> bool:
         if not self.transcriber.worth_it(pcm):
             log.info("ignored sound: %d ms, loudness %.0f", self.transcriber.duration_ms(pcm), loudness(pcm))
             return False
         try:
-            self._queue.put_nowait((pcm, self._clock()))
+            self._queue.put_nowait((pcm, self._clock(), fallback))
         except queue.Full:
             log.info("whisper busy: dropped %d ms of speech", self.transcriber.duration_ms(pcm))
             return False
         return True
 
-    def run_one(self, pcm: bytes, spoken_at: float | None = None) -> None:
+    def run_one(self, pcm: bytes, spoken_at: float | None = None, fallback: Utterance | None = None) -> None:
         spoken_at = self._clock() if spoken_at is None else spoken_at
         try:
             utterance = self.transcriber.transcribe(pcm)
@@ -128,7 +128,7 @@ class TranscribeWorker:
         except Exception as error:  # noqa: BLE001
             self.last_error = str(error)[:200]
             log.warning("whisper: %s", self.last_error)
-            return
+            utterance = fallback
         if utterance is not None:
             self._deliver(replace(utterance, delay_ms=max(0, int((self._clock() - spoken_at) * 1000))))
 

@@ -28,7 +28,7 @@ test('the turn carries the screen context and the commands once each', () => {
 
 test('answers are parsed strictly', () => {
   assert.deepEqual(parseAnswer({ kind: 'command', command: 'add-one', reply: null, pause: false, report: null }), {
-    kind: 'command', command: 'add-one', reply: null, pause: false, report: null,
+    kind: 'command', command: 'add-one', reply: null, pause: false, report: null, alert: false, language: 'en', offline: false,
   });
   assert.equal(parseAnswer({ kind: 'command', command: null }), null);
   assert.equal(parseAnswer({ kind: 'reply', reply: '  ' }), null);
@@ -62,4 +62,23 @@ test('the assistant is asked by POST with the agent header and never throws', as
 test('the most recently shown screen gives the context', () => {
   assert.equal(latestContext([]), null);
   assert.equal(latestContext([{ order: 3, context: { screen: 'a' } }, { order: 7, context: { screen: 'b' } }])?.screen, 'b');
+});
+
+test('MIRA 2.0 context: group turns carry no name and no score; answers carry alert and language', () => {
+  const group = buildTurn('hello', { screen: 'group exercise', mode: 'group', patients: 3, patientName: 'Sara', lastScore: 40 }, [], {
+    language: 'ar',
+    conversation: 'k1',
+  });
+  assert.equal(group.patientName, null);
+  assert.equal(group.lastScore, null);
+  assert.equal(group.patients, 3);
+  assert.equal(group.language, 'ar');
+  assert.equal(group.conversation, 'k1');
+  const solo = buildTurn('hello', { screen: 'session plan', mode: 'individual', patientName: 'Sara' }, []);
+  assert.equal(solo.patientName, 'Sara');
+  assert.equal(solo.language, 'en');
+  const answer = parseAnswer({ kind: 'safety', reply: 'Please stop.', pause: true, report: 'pain', alert: true, language: 'ar' });
+  assert.equal(answer?.alert, true);
+  assert.equal(answer?.language, 'ar');
+  assert.equal(parseAnswer({ kind: 'reply', reply: 'Hi' })?.alert, false);
 });

@@ -259,7 +259,12 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
     { id: 'finish-session', run: () => void advance(exercises), enabled: showsPlan && !current && !busy },
     { id: 'end-session', run: secondary.onEnd, enabled: showsPlan && !busy, confirm: 'end the session' },
   ]);
-  useAssistantContext(showsPlan ? { screen: 'session plan' } : null);
+  // MIRA 2.0: the first name lets MIRA greet the patient (individual session on the patient's own screen).
+  useAssistantContext(
+    showsPlan
+      ? { screen: 'session plan', mode: 'individual', patientName: session.patientDisplayName.split(/\s+/)[0] || null }
+      : null,
+  );
 
   let screen;
   if (gone) {
