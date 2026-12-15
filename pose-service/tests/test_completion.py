@@ -39,12 +39,15 @@ def slot(hub, name="A"):
 class ScriptedSource:
     """Frames at `fps`; `block_once` seconds of silence after the 5th frame (first open only)."""
 
-    def __init__(self, source, fps=60.0, block_once=0.0, slow_after=None, slow_fps=5.0):
+    def __init__(self, source, fps=60.0, block_once=0.0, slow_after=None, slow_fps=5.0, first_delay=0.0):
         self.source, self.fps, self.block, self.n, self.closed = source, fps, block_once, 0, False
+        self.first_delay = first_delay
         self.slow_after, self.slow_fps, self.started = slow_after, slow_fps, time.monotonic()
 
     def read(self):
         self.n += 1
+        if self.n == 1 and self.first_delay:
+            time.sleep(self.first_delay)
         if self.n == 5 and self.block:
             time.sleep(self.block)
         slow = self.slow_after is not None and time.monotonic() - self.started > self.slow_after
@@ -83,6 +86,15 @@ class Watchdog(unittest.TestCase):
         self.assertTrue(opened[0].closed)
         self.assertTrue(any("stalled" in line and "reopening" in line for line in logs.output))
         self.assertTrue(wait_for(lambda: svc.cameras()["cameraLive"], 1.0))
+
+    def test_slow_first_frame_after_opening_is_not_a_stall(self):
+        # Opening a webcam and warming up the models can delay the FIRST frame by seconds
+        # (seen live: a false "stalled" + reopen at every start). Only first_frame_seconds applies then.
+        hub, svc, opened = self.service(lambda s, i: ScriptedSource(s, first_delay=1.0),
+                                        stall_seconds=0.4, stale_seconds=0.2, first_frame_seconds=3.0)
+        svc.select("kinect_v2")
+        self.assertTrue(wait_for(lambda: svc.cameras()["cameraLive"], 3.0))
+        self.assertEqual(len(opened), 1, "no reopen for a slow first frame")
 
     def test_webcam_that_drops_is_reopened_at_most_once_per_cooldown(self):
         hub, svc, opened = self.service(

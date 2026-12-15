@@ -49,6 +49,8 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   `kinect_not_found` / `webcam_not_found`; the service keeps running and retries every 5 s.
 * Availability of the inactive camera is probed at start (opened briefly).
 * **Watchdog** (`service.py`, `[watchdog]`, provisional values): no frame for > 2 s
+  (> `first_frame_seconds` = 12 s for the first frame after opening: driver start-up and
+  model warm-up; without it every start logged a false stall and reopened the webcam)
   → `cameraState: "stalled"`, then the camera is closed and reopened by itself after
   2, 5, 10 s (backoff resets after 30 s of normal running); each attempt is logged
   once. A webcam whose rate DROPS below 12 frames/s over 20 s after running above it

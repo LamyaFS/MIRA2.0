@@ -293,10 +293,12 @@ def _identity(parser: configparser.ConfigParser) -> IdentitySettings:
 def _watchdog(parser: configparser.ConfigParser) -> WatchdogSettings:
     d = WatchdogSettings()
     sec = _section(parser, "watchdog", {"stall_seconds", "stale_seconds", "min_fps", "slow_seconds",
-                                        "slow_cooldown_seconds", "backoff_seconds", "stable_seconds"})
+                                        "slow_cooldown_seconds", "backoff_seconds", "stable_seconds",
+                                        "first_frame_seconds"})
     backoff = sec.get("backoff_seconds")
     return WatchdogSettings(
         stall_seconds=float(sec.get("stall_seconds", d.stall_seconds)),
+        first_frame_seconds=float(sec.get("first_frame_seconds", d.first_frame_seconds)),
         stale_seconds=float(sec.get("stale_seconds", d.stale_seconds)),
         min_fps=float(sec.get("min_fps", d.min_fps)),
         slow_seconds=float(sec.get("slow_seconds", d.slow_seconds)),

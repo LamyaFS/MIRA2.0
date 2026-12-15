@@ -100,6 +100,7 @@ class CameraService:
         self._running_since: float | None = None
         self._arrivals: deque[float] = deque()
         self._stalled = False
+        self._awaiting_first = False  # opened, no frame yet: the longer first_frame_seconds limit applies
         self._attempt = 0
         self._last_slow = float("-inf")
         self._was_fast = False  # a full window at >= min_fps since this camera was opened
@@ -159,13 +160,17 @@ class CameraService:
             self._watch_thread = threading.Thread(target=self._watch, name="camera-watchdog", daemon=True)
             self._watch_thread.start()
 
+    def _stall_limit(self) -> float:
+        w = self.watchdog
+        return max(w.stall_seconds, w.first_frame_seconds) if self._awaiting_first else w.stall_seconds
+
     def _watch(self) -> None:
         """Only marks a camera whose read is blocked as stalled (and logs it once); the
         worker recovers when the read returns."""
         while not self._closed.wait(WATCH_INTERVAL_S):
             with self._lock:
                 age = None if self._last_frame_at is None else self._clock() - self._last_frame_at
-                newly = self.state == "running" and age is not None and age > self.watchdog.stall_seconds \
+                newly = self.state == "running" and age is not None and age > self._stall_limit() \
                     and not self._stalled
                 if newly:
                     self._stalled = True
@@ -179,7 +184,8 @@ class CameraService:
         now = self._clock()
         with self._lock:
             gap = None if self._last_frame_at is None else now - self._last_frame_at
-            self._last_frame_at, self._stalled = now, False
+            limit = self._stall_limit()
+            self._last_frame_at, self._stalled, self._awaiting_first = now, False, False
             self._arrivals.append(now)
             while self._arrivals and now - self._arrivals[0] > w.slow_seconds:
                 self._arrivals.popleft()
@@ -195,7 +201,7 @@ class CameraService:
             if slow:
                 self._last_slow = now
                 self._was_fast = False
-        if gap is not None and gap > w.stall_seconds:
+        if gap is not None and gap > limit:
             raise _Recover("stalled", f"no frame for {gap:.1f} s")
         if slow:
             raise _Recover("dropped", f"{fps:.1f} frames/s for {w.slow_seconds:.0f} s after running at "
@@ -215,7 +221,7 @@ class CameraService:
                 return {"cameraLive": False, "frameAgeMs": None, "cameraState": None, "lowFrameRate": False}
             age = None if self._last_frame_at is None else max(0.0, self._clock() - self._last_frame_at)
             if self.state == "running":
-                stalled = self._stalled or (age is not None and age > self.watchdog.stall_seconds)
+                stalled = self._stalled or (age is not None and age > self._stall_limit())
                 state = "stalled" if stalled else "running"
             else:
                 state = "recovering"
@@ -255,6 +261,7 @@ class CameraService:
                 self._source, self.state, self.error = src, "running", None
                 now = self._clock()
                 self._last_frame_at, self._running_since, self._stalled = now, now, False
+                self._awaiting_first = True
                 self._arrivals.clear()
                 self._was_fast = self._low_rate = False
                 if source in self._available:

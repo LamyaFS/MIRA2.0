@@ -43,6 +43,7 @@ class WatchdogSettings:
     not validated over long sessions."""
 
     stall_seconds: float = 2.0
+    first_frame_seconds: float = 12.0  # after opening: driver start-up + model warm-up
     stale_seconds: float = 0.5
     min_fps: float = 12.0  # webcam only; 0 turns the slow check off
     slow_seconds: float = 20.0
