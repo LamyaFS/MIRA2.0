@@ -48,6 +48,30 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   visibility and the mirror check. A missing camera gives `state: "failed"` with
   `kinect_not_found` / `webcam_not_found`; the service keeps running and retries every 5 s.
 * Availability of the inactive camera is probed at start (opened briefly).
+* **Watchdog** (`service.py`, `[watchdog]`, provisional values): no frame for > 2 s
+  → `cameraState: "stalled"`, then the camera is closed and reopened by itself after
+  2, 5, 10 s (backoff resets after 30 s of normal running); each attempt is logged
+  once. A webcam whose rate DROPS below 12 frames/s over 20 s after running above it
+  is reopened too (at most once per 5 min). A webcam that is steadily slow from the
+  start is only reported (`lowFrameRate: true`): reopening cannot fix a slow format or
+  a dark room, so it is never reopened in a loop. A completely blocked driver read is
+  reported as stalled and recovered when the read returns; the camera is never released
+  from another thread (unsafe with OpenCV/DirectShow). A reopen clears everything like
+  a switch. While the newest frame is > 0.5 s old (`cameraLive: false`) no slot shows
+  visibility, readiness or idle time: stale observations are never presented as live.
+* **Webcam frame rate (investigated 2026-12-14/15).** Observed: ~28-30 frames/s in
+  daylight on mains power; 7.3 frames/s right after a fresh start on mains power
+  (1280x720 YUY2, YOLO+track 30 ms/frame), and 7-10 frames/s for long periods on
+  battery (YOLO+track ~10-15 ms slower); once ~1 frame/s after ~50 min idle, fixed by
+  reopening. The 7.3 cap is camera-side: `VideoCapture.read()` waits ~105 ms per frame
+  while processing takes ~30 ms. Most likely: uncompressed YUY2 720p is limited to
+  ~7.5 frames/s on this USB 2 webcam, and auto-exposure lengthens frames in dim light
+  (DirectShow then lowers the rate). Power saving adds to it (slower inference, USB
+  selective suspend after long idle is a plausible cause of the 1 frame/s stall; not
+  confirmed). Recommended (needs a live trial, checklist W.5): `[camera] webcam_fourcc
+  = MJPG` in `config.ini` — MJPG usually gives 30 frames/s at 720p; if the driver
+  cannot open or read with it, the camera opens with the driver default instead
+  (tested). Good, even front lighting and mains power help.
 * The Kinect also shows up as a Windows camera; check `[camera] webcam_index`.
 * The mirror check has not been run with the Kinect SDK image; `flip_x` /
   `swap_left_right` may differ from the Jetson.
@@ -63,23 +87,38 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   identity is `identified` and its track is in view; otherwise empty frames (gaps).
   Other people are tracked by ByteTrack only; nothing about them is kept.
 * Binding: by face (YuNet + SFace, see below) or by staff (`/v1/assign`: the unassigned
-  person nearest the image centre).
-* Never transferred silently (`identity.py`):
-  * bound track missing > 1.0 s (`TRACK_GRACE_SECONDS`), or a new track appearing over
-    the missing one's last box (IoU ≥ 0.3): slot `uncertain`;
+  person nearest where an uncertain slot was last seen, else nearest the image centre;
+  refused `ambiguous` when the second-nearest is not 1.3x farther, `no_person` when
+  nobody is free). Staff can reconfirm during the slot's active set; only that slot
+  pauses, the others keep counting.
+* Never transferred silently (`identity.py`, `[identity]`):
+  * bound track missing > 1.0 s (`TRACK_GRACE_SECONDS`), or, while it is missing, a new
+    track appearing over its last box (IoU ≥ 0.3) or appearing in the very frame it
+    vanished within 0.5 × its box diagonal (ID swap): slot `uncertain`. A person
+    entering elsewhere (background) never breaks an identified patient;
   * a face matching another participant on a bound track: `uncertain`;
   * two live tracks matching the same participant: `uncertain`;
   * a face matching nobody neither breaks nor confirms a binding.
-  Every break marks an active set `identityInterrupted`. Reconfirm by face or `/v1/assign`.
-* Faces are checked every 0.5 s while an enrolled participant is not identified, else
-  every 2 s; a face belongs to a person if its centre is within one face size of the
+  Every break marks an active set `identityInterrupted`. Reconfirm by face (automatic
+  for a slot with face templates: its own face must match clearly, as for the first
+  identification) or `/v1/assign` (staff).
+* Faces are checked every 0.5 s while a participant with templates is not identified
+  (including `uncertain`), else every 2 s; a face belongs to a person if its centre is within one face size of the
   person's head keypoints (COCO 0-4), else in the top 30 % of the person box; a face
   in two people's areas is ignored.
 * Face thresholds (`faces.FaceSettings`, `[faces]`), **provisional**: cosine ≥ 0.363
   (SFace's published value) and ≥ 0.05 ahead of the next participant; YuNet score ≥ 0.9;
-  recognise faces ≥ 32 px, enrol ≥ 64 px; 5 samples within 8 s, each within cosine 0.6
-  of the average, averaged and L2-normalised. Enrolment fails with `no_face`,
-  `multiple_faces`, `low_quality`, `not_tracked` (and `unavailable` without face models).
+  recognise faces ≥ 32 px, enrol ≥ 64 px; 5 samples within 4 s, each within cosine 0.6
+  of the average and 0.5 of every other sample, Laplacian variance ≥ 15 on the aligned
+  face (not blurred), averaged and L2-normalised. Enrolment fails with `no_face`,
+  `multiple_faces` (another face in or touching the head area), `multiple_people`
+  (`requireSinglePerson`), `inconsistent_samples`, `low_quality`, `not_tracked` (and
+  `unavailable` without face models). A successful capture is attached to the slot's
+  in-memory templates at once (max 10 per slot), so the same session recognises and
+  re-identifies the patient; the dashboard also stores it (encrypted) for later sessions.
+* Inactivity (`slots.py`, `[slots] idle_motion_fraction` = 0.06, provisional):
+  `idleSeconds` per identified slot with an active set = time since a visible joint
+  moved more than 6 % of the person's box height. Not validated with patients.
 
 ## Visibility
 
@@ -203,3 +242,8 @@ set MIRA_SCORING_MODEL_DIR=C:\Projects\MIRA2\models\scoring
 * Face recognition and identity thresholds, set-verification thresholds and the
   1 s track grace are provisional.
 * Face checks and enrolment run in the camera thread (~20 ms per check).
+* Watchdog, ambiguity ratio, ID-swap rule, enrolment sharpness/consistency and the
+  idle threshold are provisional (chosen from geometry and unit tests, not measured
+  with patients or over long sessions).
+* A stall of a driver read that never returns is reported but cannot be recovered
+  without restarting the service.

@@ -14,6 +14,15 @@ PROVISIONAL, not validated with MIRA users or cameras:
   min_face_px     32     shorter face side (face-image pixels) to recognise
   enroll_min_face_px 64  ... and to enrol (SFace aligns faces to 112x112)
   enroll_consistency 0.6 every enrolment sample within this cosine of the average
+  enroll_pair_consistency 0.5  ... and every two samples within this cosine of each other
+  enroll_min_sharpness 15  variance of the Laplacian of the aligned 112x112 face (blur)
+
+Enrolment (POST /v1/enroll/capture) only samples the person bound to the slot, through
+the same track all along, and refuses rather than guesses: another face in or touching
+that person's head area ("multiple_faces"), more than one person in view when the
+dedicated enrolment screen asks for it ("multiple_people"), samples that disagree
+("inconsistent_samples"), small, blurred or low-score faces ("low_quality"), no face
+("no_face"). A successful capture is attached to the slot's in-memory templates at once.
 """
 
 from __future__ import annotations
@@ -51,8 +60,10 @@ class FaceSettings:
     min_face_px: int = 32
     enroll_min_face_px: int = 64
     enroll_samples: int = 5
-    enroll_seconds: float = 8.0
+    enroll_seconds: float = 4.0
     enroll_consistency: float = 0.6
+    enroll_pair_consistency: float = 0.5
+    enroll_min_sharpness: float = 15.0
     search_interval_s: float = 0.5  # someone with a face enrolment is not identified yet
     confirm_interval_s: float = 2.0  # everyone identified: re-check (catches track swaps)
     detect_width: int = 960  # faces are detected on a downscaled copy of wider images
@@ -110,9 +121,15 @@ class FaceEngine:
         return faces
 
     def embed(self, image: np.ndarray, face: Face) -> np.ndarray:
+        return self.embed_measured(image, face)[0]
+
+    def embed_measured(self, image: np.ndarray, face: Face) -> tuple[np.ndarray, float]:
+        """(embedding, sharpness): sharpness = variance of the Laplacian of the aligned face."""
         with self._lock:
             aligned = self._recognizer.alignCrop(np.ascontiguousarray(image), face.row)
-            return normalize(self._recognizer.feature(aligned))
+            embedding = normalize(self._recognizer.feature(aligned))
+        gray = self._cv2.cvtColor(aligned, self._cv2.COLOR_BGR2GRAY)
+        return embedding, float(self._cv2.Laplacian(gray, self._cv2.CV_64F).var())
 
 
 # ---------------------------------------------------------------- association (pure, unit-tested)
@@ -144,6 +161,12 @@ def in_head_area(face: Face, area: HeadArea) -> bool:
     return False
 
 
+def boxes_touch(a: Face, b: Face) -> bool:
+    ax, ay, aw, ah = a.box
+    bx, by, bw, bh = b.box
+    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+
+
 def associate(faces: list[Face], areas: dict[int, HeadArea]) -> dict[int, list[int]]:
     """track ID -> indices of the faces in that person's head area. A face in two
     people's head areas is ambiguous and belongs to nobody."""
@@ -171,6 +194,7 @@ class Enrollment:
     slot: str
     track_id: int
     deadline: float
+    require_single: bool = False
     samples: list = field(default_factory=list)
     saw_face: bool = False
     last_t: float = float("-inf")
@@ -223,22 +247,32 @@ class FaceRunner:
         return faces, associate(faces, areas)
 
     # ------------------------------------------------------------ enrolment
-    def enroll(self, slot: str, timeout_s: float | None = None) -> dict:
-        """Blocks the calling (HTTP) thread until the worker has the samples or gives up."""
+    def enroll(self, slot: str, timeout_s: float | None = None, require_single: bool = False) -> dict:
+        """Blocks the calling (HTTP) thread until the worker has the samples or gives up.
+        On success the averaged embedding is also attached to the slot's templates
+        ("attached": true), so this session recognises the person from now on."""
         if self.engine is None:
             return {"ok": False, "reason": "unavailable"}
         track_id = self.hub.track_of(slot)
         if track_id is None:
             return {"ok": False, "reason": "not_tracked"}
+        if require_single and self.hub.persons > 1:
+            return {"ok": False, "reason": "multiple_people"}
         seconds = timeout_s if timeout_s is not None else self.settings.enroll_seconds
-        request = Enrollment(slot, track_id, deadline=time.monotonic() + seconds)
+        request = Enrollment(slot, track_id, deadline=time.monotonic() + seconds, require_single=require_single)
         with self._lock:
             if self._pending is not None:
                 return {"ok": False, "reason": "busy"}
             self._pending = request
         if not request.done.wait(seconds + 2.0):
             self._finish(request, {"ok": False, "reason": "not_tracked"})  # no frames arrived at all
-        return request.result
+        result = dict(request.result)
+        if result.get("ok"):
+            attached = self.hub.add_template(slot, track_id, np.asarray(result["embedding"], dtype=np.float32))
+            if not attached:  # the identity broke while summarising: refuse rather than guess
+                return {"ok": False, "reason": "not_tracked"}
+            result["attached"] = True
+        return result
 
     def _enroll_step(self, e: Enrollment, obs: Observation) -> None:
         if time.monotonic() > e.deadline:
@@ -249,21 +283,34 @@ class FaceRunner:
         # The slot keeps its track through short gaps; once the identity breaks it has none.
         if self.hub.track_of(e.slot) != e.track_id:
             return self._finish(e, {"ok": False, "reason": "not_tracked"})
-        if not any(p.track_id == e.track_id for p in obs.people):
+        if e.require_single and obs.persons > 1:
+            return self._finish(e, {"ok": False, "reason": "multiple_people"})
+        me = next((p for p in obs.people if p.track_id == e.track_id), None)
+        if me is None:
             return
-        faces, owned = self._faces(obs)
-        mine = owned.get(e.track_id, [])
+        faces = self.engine.detect(obs.face_image)
+        areas = {p.track_id: head_area(p, obs.to_face_px, self.keypoint_conf) for p in obs.people}
+        mine = [i for i, f in enumerate(faces) if in_head_area(f, areas[e.track_id])]
         if len(mine) > 1:
             return self._finish(e, {"ok": False, "reason": "multiple_faces"})
         if not mine:
             return
-        e.saw_face = True
         face = faces[mine[0]]
+        others_area = any(in_head_area(face, a) for tid, a in areas.items() if tid != e.track_id)
+        touching = any(boxes_touch(face, f) for i, f in enumerate(faces) if i != mine[0])
+        if others_area or touching:  # someone else's face is right there: never sample it
+            return self._finish(e, {"ok": False, "reason": "multiple_faces"})
+        e.saw_face = True
         if face.score < self.settings.detect_score or face.size < self.settings.enroll_min_face_px:
             return
-        e.samples.append((self.engine.embed(obs.face_image, face), face.size, face.score))
+        measured = getattr(self.engine, "embed_measured", None)
+        embedding, sharpness = measured(obs.face_image, face) if measured else (self.engine.embed(obs.face_image, face), None)
+        if sharpness is not None and sharpness < self.settings.enroll_min_sharpness:
+            return  # blurred (moving): not a sample
+        e.samples.append((embedding, face.size, face.score))
         if len(e.samples) >= self.settings.enroll_samples:
-            self._finish(e, summarize_enrollment(e.samples, self.settings.enroll_consistency))
+            self._finish(e, summarize_enrollment(e.samples, self.settings.enroll_consistency,
+                                                 self.settings.enroll_pair_consistency))
 
     def _finish(self, e: Enrollment, result: dict) -> None:
         with self._lock:
@@ -274,13 +321,16 @@ class FaceRunner:
             e.done.set()
 
 
-def summarize_enrollment(samples: list[tuple[np.ndarray, float, float]], consistency: float) -> dict:
-    """Average the L2-normalised samples; refuse if any sample is far from the average
-    (e.g. the face changed between samples)."""
+def summarize_enrollment(samples: list[tuple[np.ndarray, float, float]], consistency: float,
+                         pair_consistency: float | None = None) -> dict:
+    """Average the L2-normalised samples; refuse ("inconsistent_samples") if any sample is
+    far from the average or from another sample (e.g. the face changed between samples)."""
     embeddings = np.stack([normalize(s[0]) for s in samples])
     mean = normalize(embeddings.mean(axis=0))
     if float(np.min(embeddings @ mean)) < consistency:
-        return {"ok": False, "reason": "low_quality"}
+        return {"ok": False, "reason": "inconsistent_samples"}
+    if pair_consistency is not None and float(np.min(embeddings @ embeddings.T)) < pair_consistency:
+        return {"ok": False, "reason": "inconsistent_samples"}
     return {"ok": True, "embedding": [round(float(v), 6) for v in mean],
             "quality": {"samples": len(samples), "faceSize": int(np.median([s[1] for s in samples])),
                         "score": round(float(np.mean([s[2] for s in samples])), 3)},

@@ -130,12 +130,14 @@ def main(argv: list[str] | None = None) -> int:
     legacy = LegacyFeed(WindowBuffer(config.window_seconds, config.stride_seconds, config.min_frames,
                                      config.min_joint_fraction),
                         Predictor(model, config.window_seconds, config.flip_x), latest, mirror)
-    identity = IdentityManager(config.faces.match_threshold, config.faces.match_margin)
-    hub = SlotHub(make_context, identity, legacy, activity, config.flip_x)
+    identity = IdentityManager(config.faces.match_threshold, config.faces.match_margin, settings=config.identity)
+    hub = SlotHub(make_context, identity, legacy, activity, config.flip_x,
+                  idle_motion_fraction=config.idle_motion_fraction)
     face_engine = load_faces(config.faces)
     faces = FaceRunner(face_engine, config.faces, hub, config.camera.keypoint_conf) if face_engine else None
     cameras = CameraService(hub, open_source, lambda source: probe(source, config.camera), faces,
-                            webcam_index=config.camera.webcam_index, scoring=mira15 is not None or bool(predictors))
+                            webcam_index=config.camera.webcam_index, scoring=mira15 is not None or bool(predictors),
+                            watchdog=config.watchdog)
     control = Control(cameras, hub, faces, analysis_lock)
 
     def health() -> dict:

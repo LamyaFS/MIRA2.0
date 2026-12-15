@@ -660,9 +660,9 @@ class Faces(unittest.TestCase):
         self.assertEqual(self.enroll_with([(110, 60, 20, 20, 5)])["reason"], "low_quality")  # 20 px face
         self.assertEqual(self.enroll_with([(90, 40, 80, 80, 5)], assign=False)["reason"], "not_tracked")
 
-    def test_inconsistent_samples_are_low_quality(self):
+    def test_inconsistent_samples_are_refused(self):
         samples = [(unit(i), 80, 0.95) for i in range(5)]
-        self.assertEqual(summarize_enrollment(samples, 0.6), {"ok": False, "reason": "low_quality"})
+        self.assertEqual(summarize_enrollment(samples, 0.6), {"ok": False, "reason": "inconsistent_samples"})
 
 
 # ---------------------------------------------------------------- HTTP

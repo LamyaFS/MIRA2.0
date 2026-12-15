@@ -36,6 +36,21 @@ FRAME_TIMEOUT_S = 2.0
 FACE_PATCH = 2  # 5x5 pixels when mapping a keypoint into the HD colour image
 
 
+@dataclass(frozen=True)
+class WatchdogSettings:
+    """[watchdog] in the config (used by service.CameraService). PROVISIONAL values,
+    chosen for the laptop webcam (7-30 frames/s observed) and the Kinect (30 frames/s);
+    not validated over long sessions."""
+
+    stall_seconds: float = 2.0
+    stale_seconds: float = 0.5
+    min_fps: float = 12.0  # webcam only; 0 turns the slow check off
+    slow_seconds: float = 20.0
+    slow_cooldown_seconds: float = 300.0
+    backoff_seconds: tuple[float, ...] = (2.0, 5.0, 10.0)
+    stable_seconds: float = 30.0  # running this long resets the backoff
+
+
 class CameraError(RuntimeError):
     """`code` is the contract's error value (GET /v1/cameras `error`)."""
 

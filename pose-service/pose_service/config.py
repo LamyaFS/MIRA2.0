@@ -7,8 +7,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .cameras import kinect_backend
+from .cameras import WatchdogSettings, kinect_backend
 from .faces import FaceSettings
+from .identity import IdentitySettings
 from .kinect_yolo import CameraSettings
 from .mira15 import Mira15Settings
 from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
@@ -43,6 +44,9 @@ class Config:
     scoring: ScoringSettings = field(default_factory=ScoringSettings)  # [scoring]
     mira15: Mira15Settings = field(default_factory=Mira15Settings)
     faces: FaceSettings = field(default_factory=FaceSettings)  # [faces]
+    identity: IdentitySettings = field(default_factory=IdentitySettings)  # [identity]
+    watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)  # [watchdog]
+    idle_motion_fraction: float = 0.06  # [slots] idle_motion_fraction (provisional)
 
     @property
     def camera_source(self) -> str | None:
@@ -68,6 +72,10 @@ class Config:
             validate_camera(self.camera)
         if self.faces.enabled:
             validate_faces(self.faces)
+        validate_identity(self.identity)
+        validate_watchdog(self.watchdog)
+        if not (0.01 <= self.idle_motion_fraction <= 0.5):
+            raise ConfigError("[slots] idle_motion_fraction must be 0.01-0.5")
         if not (1.0 <= self.window_seconds <= 10.0):
             raise ConfigError("window_seconds must be 1-10")
         if not (0.25 <= self.stride_seconds <= self.window_seconds):
@@ -136,6 +144,22 @@ def validate_mira15(m: Mira15Settings) -> None:
             raise ConfigError(f"[mira15] checkpoint_sha256sums: {rel} is not <run_dir>/ex*/best.pt under root")
 
 
+def validate_identity(i: IdentitySettings) -> None:
+    if not (0.05 <= i.nearby_iou <= 0.9 and 0.0 <= i.swap_distance <= 2.0):
+        raise ConfigError("[identity] nearby_iou must be 0.05-0.9 and swap_distance 0-2")
+    if not (1.0 <= i.assign_ambiguity_ratio <= 5.0 and 1 <= i.max_templates <= 10):
+        raise ConfigError("[identity] assign_ambiguity_ratio must be 1-5 and max_templates 1-10")
+
+
+def validate_watchdog(w: WatchdogSettings) -> None:
+    if not (0.5 <= w.stall_seconds <= 30 and 0.1 <= w.stale_seconds <= w.stall_seconds):
+        raise ConfigError("[watchdog] need 0.5 <= stall_seconds <= 30 and 0.1 <= stale_seconds <= stall_seconds")
+    if not (0 <= w.min_fps <= 60 and 5 <= w.slow_seconds <= 600 and w.slow_cooldown_seconds >= w.slow_seconds):
+        raise ConfigError("[watchdog] min_fps 0-60, slow_seconds 5-600, slow_cooldown_seconds >= slow_seconds")
+    if not w.backoff_seconds or not all(0.5 <= b <= 120 for b in w.backoff_seconds):
+        raise ConfigError("[watchdog] backoff_seconds: comma-separated values of 0.5-120")
+
+
 def validate_camera(c: CameraSettings) -> None:
     if not (PurePosixPath(c.yolo_model).is_absolute() or PureWindowsPath(c.yolo_model).is_absolute()):
         raise ConfigError("[camera] yolo_model must be an absolute path to a local file")
@@ -179,6 +203,9 @@ def validate_faces(f: FaceSettings) -> None:
         raise ConfigError("[faces] need 16 <= min_face_px <= enroll_min_face_px <= 512")
     if not (1 <= f.enroll_samples <= 20 and 2.0 <= f.enroll_seconds <= 15.0):
         raise ConfigError("[faces] enroll_samples must be 1-20 and enroll_seconds 2-15")
+    if not (0.0 < f.enroll_pair_consistency <= f.enroll_consistency < 1.0 and 0.0 <= f.enroll_min_sharpness <= 1000):
+        raise ConfigError("[faces] need 0 < enroll_pair_consistency <= enroll_consistency < 1 and "
+                          "enroll_min_sharpness 0-1000")
 
 
 def _camera(parser: configparser.ConfigParser, source: str) -> CameraSettings:
@@ -218,7 +245,8 @@ def _faces(parser: configparser.ConfigParser) -> FaceSettings:
     sec = parser["faces"]
     keys = {"enabled", "detector_model", "detector_sha256", "recognizer_model", "recognizer_sha256",
             "match_threshold", "match_margin", "detect_score", "min_face_px", "enroll_min_face_px",
-            "enroll_samples", "enroll_seconds"}
+            "enroll_samples", "enroll_seconds", "enroll_consistency", "enroll_pair_consistency",
+            "enroll_min_sharpness"}
     unknown = set(sec) - keys
     if unknown:
         raise ConfigError(f"[faces] unknown keys: {', '.join(sorted(unknown))}")
@@ -235,6 +263,46 @@ def _faces(parser: configparser.ConfigParser) -> FaceSettings:
         enroll_min_face_px=int(sec.get("enroll_min_face_px", d.enroll_min_face_px)),
         enroll_samples=int(sec.get("enroll_samples", d.enroll_samples)),
         enroll_seconds=float(sec.get("enroll_seconds", d.enroll_seconds)),
+        enroll_consistency=float(sec.get("enroll_consistency", d.enroll_consistency)),
+        enroll_pair_consistency=float(sec.get("enroll_pair_consistency", d.enroll_pair_consistency)),
+        enroll_min_sharpness=float(sec.get("enroll_min_sharpness", d.enroll_min_sharpness)),
+    )
+
+
+def _section(parser: configparser.ConfigParser, name: str, keys: set[str]):
+    if not parser.has_section(name):
+        return {}
+    sec = parser[name]
+    unknown = set(sec) - keys
+    if unknown:
+        raise ConfigError(f"[{name}] unknown keys: {', '.join(sorted(unknown))}")
+    return sec
+
+
+def _identity(parser: configparser.ConfigParser) -> IdentitySettings:
+    d = IdentitySettings()
+    sec = _section(parser, "identity", {"nearby_iou", "swap_distance", "assign_ambiguity_ratio", "max_templates"})
+    return IdentitySettings(
+        nearby_iou=float(sec.get("nearby_iou", d.nearby_iou)),
+        swap_distance=float(sec.get("swap_distance", d.swap_distance)),
+        assign_ambiguity_ratio=float(sec.get("assign_ambiguity_ratio", d.assign_ambiguity_ratio)),
+        max_templates=int(sec.get("max_templates", d.max_templates)),
+    )
+
+
+def _watchdog(parser: configparser.ConfigParser) -> WatchdogSettings:
+    d = WatchdogSettings()
+    sec = _section(parser, "watchdog", {"stall_seconds", "stale_seconds", "min_fps", "slow_seconds",
+                                        "slow_cooldown_seconds", "backoff_seconds", "stable_seconds"})
+    backoff = sec.get("backoff_seconds")
+    return WatchdogSettings(
+        stall_seconds=float(sec.get("stall_seconds", d.stall_seconds)),
+        stale_seconds=float(sec.get("stale_seconds", d.stale_seconds)),
+        min_fps=float(sec.get("min_fps", d.min_fps)),
+        slow_seconds=float(sec.get("slow_seconds", d.slow_seconds)),
+        slow_cooldown_seconds=float(sec.get("slow_cooldown_seconds", d.slow_cooldown_seconds)),
+        backoff_seconds=tuple(float(b) for b in backoff.split(",") if b.strip()) if backoff else d.backoff_seconds,
+        stable_seconds=float(sec.get("stable_seconds", d.stable_seconds)),
     )
 
 
@@ -353,6 +421,10 @@ def load_config(path: str) -> Config:
             scoring=_scoring(parser),
             mira15=_mira15(parser),
             faces=_faces(parser),
+            identity=_identity(parser),
+            watchdog=_watchdog(parser),
+            idle_motion_fraction=float(_section(parser, "slots", {"idle_motion_fraction"})
+                                       .get("idle_motion_fraction", d.idle_motion_fraction)),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

@@ -46,8 +46,21 @@ inferMs, frameTime, modelSha256, exerciseCheck, scoring, scoringReason, faceId}`
  "sources":[{"id":"kinect_v2","available":true,"depth":true,"label":"Kinect v2 — RGB and depth"},
             {"id":"webcam","available":true,"depth":false,"label":"Laptop camera — RGB only","index":0}],
  "capabilities":{"depth":true,"exerciseRecognition":true,"scoring":true,
-                 "repCounting":["E1","E2","E3","E4","E5"]}}
+                 "repCounting":["E1","E2","E3","E4","E5"]},
+ "cameraLive":true,"frameAgeMs":33,"cameraState":"running"|"stalled"|"recovering"|null,
+ "lowFrameRate":false}
 ```
+`cameraLive`: a camera is running and its newest frame is at most 0.5 s old
+(`[watchdog] stale_seconds`). `cameraState`: `stalled` = no frame for more than
+2 s (`stall_seconds`); `recovering` = the camera is being (re)opened; `null` = no
+camera. `lowFrameRate` (webcam): fewer than 12 frames/s (`min_fps`) over the last
+20 s (`slow_seconds`). The watchdog reopens a stalled camera by itself (backoff
+2, 5, 10 s), and a webcam only when its rate DROPPED below `min_fps` after running
+above it (at most once per 5 min); a camera that is steadily slow is reported, not
+reopened in a loop. During a reopen `state` is `starting`. Every reopen clears tracks,
+identities, buffers and counters like a switch (`repsEpoch` changes; running sets are
+marked interrupted).
+
 `POST /v1/camera {"source":"kinect_v2"|"webcam"}` → same body as GET.
 Refused with `409 {"code":"set_active"}` while any slot has an active set.
 Switching clears all tracks, identities, buffers and visibility.
@@ -72,15 +85,34 @@ logged. `{"participants":[]}` clears everything (end of session).
 ```json
 {"v":1,"sessionKey":"...","cameraSource":"kinect_v2",
  "persons":3,
+ "cameraLive":true,"frameAgeMs":33,"cameraState":"running","lowFrameRate":false,
  "slots":[{"slot":"A",
            "identity":"unidentified"|"identified"|"uncertain",
            "method":null|"face"|"supervised",
            "tracking":"ok"|"lost"|"uncertain",
            "visibility":{"L_SHOULDER":true,...12 keys}|null,
            "visibleAll":true,"readyForSeconds":2.4,
-           "setActive":false,
+           "setActive":false,"idleSeconds":null|4.2,"faceTemplates":2,
            "reps":{"E1":3,"E3":null,...},"repsEpoch":"..."}]}
 ```
+Stale data is never shown as live: while `cameraLive` is false every slot has
+`visibility:null, visibleAll:false, readyForSeconds:0, idleSeconds:null` and
+`persons` is 0 (identities are kept; a camera reopen clears them).
+`idleSeconds`: while the slot's set is active and it is identified, seconds since
+its person last moved noticeably (a visible joint moving more than
+`[slots] idle_motion_fraction` = 0.06 of the person's box height; provisional,
+not validated with patients); `null` otherwise. The dashboard decides what is
+"inactive". `faceTemplates`: how many face templates the slot has (count only).
+
+Identity rules: an identified patient is broken (→ `uncertain`) only when their
+track is lost for more than 1 s, or a NEW track appears where they were while
+their track is missing (box overlap ≥ `[identity] nearby_iou` 0.3, or appearing in
+the very frame their track vanished, within 0.5 × their box diagonal: an ID swap).
+A person entering elsewhere (background) never breaks an identified patient and
+never feeds any slot. An `uncertain` slot with face templates is re-identified
+automatically by its own face (same threshold and margin as first identification,
+`method:"face"`); without templates it waits for staff. Reps, visibility and set
+frames never come from an `uncertain` or `unidentified` slot.
 A rep count is `null` when the active camera cannot count that exercise
 (webcam: E3/E4); the dashboard skips `null` entries.
 `visibility` is smoothed over ~0.5 s. A joint is visible when its keypoint
@@ -88,14 +120,35 @@ confidence ≥ the configured threshold **and** (Kinect) it has a valid depth.
 Only booleans and counts leave the service: no coordinates, depth, images or
 embeddings.
 
-`POST /v1/assign {"slot":"A","method":"supervised"}` — staff-confirmed
-fallback: assigns the unassigned person nearest the image centre to slot A.
+`POST /v1/assign {"slot":"A","method":"supervised"}` — staff-confirmed: assigns
+the unassigned person nearest where an `uncertain` slot was last seen, else
+nearest the image centre. Refused with `409 {"code":"ambiguous"}` when the
+second-nearest unassigned person is not at least `[identity]
+assign_ambiguity_ratio` (1.3) times as far (staff ask the others to step aside),
+`409 {"code":"no_person"}` when nobody unassigned is in view. Allowed while the
+slot's set is active (reconfirmation): only frames from then on feed the slot, and
+the set stays marked interrupted. Other slots are not affected. `method` stays
+`supervised`.
 `POST /v1/unassign {"slot":"A"}`.
 
-`POST /v1/enroll/capture {"slot":"A"}` → `{"ok":true,"embedding":[128],
+`POST /v1/enroll/capture {"slot":"A","requireSinglePerson":false}` →
+`{"ok":true,"attached":true,"embedding":[128],
 "quality":{"samples":5,"faceSize":..,"score":..},"modelVersion":"opencv-sface-2021dec"}`
-or `{"ok":false,"reason":"no_face"|"multiple_faces"|"low_quality"|"not_tracked"}`.
-Captures only from the person tracked in that slot. Images never leave memory.
+or `{"ok":false,"reason":"not_tracked"|"no_face"|"multiple_faces"|"multiple_people"|
+"inconsistent_samples"|"low_quality"|"unavailable"}` (`409 busy` while another capture runs).
+Captures only from the person bound to that slot (identified, same track all
+along), 5 samples over at most 4 s (`[faces] enroll_samples`, `enroll_seconds`).
+`not_tracked`: the slot is not identified or its identity broke during the capture;
+`multiple_faces`: a second face in that person's head area, another face touching
+it, or the face in two people's head areas; `multiple_people`: more than one person
+in view while `requireSinglePerson` is true (dedicated enrolment screen);
+`inconsistent_samples`: a sample further than 0.6 (cosine) from the average or two
+samples further than 0.5 from each other; `low_quality`: faces seen but too small,
+blurred (Laplacian variance < 15 on the aligned face) or a low detector score; `no_face`.
+On success the averaged embedding is also attached to the slot's in-memory
+templates at once (`attached:true`): this session recognises the patient from now on
+and re-identifies them automatically after a break. Images never leave memory;
+embeddings are never logged.
 
 ### Sets, bouts and verification (per slot)
 
@@ -135,7 +188,13 @@ New tables (RLS on; clients get only what is listed):
   (therapist profile), `model_version`, `embedding_ciphertext` + `embedding_iv`
   (AES-GCM, key only in the Edge Function secret `FACE_EMBEDDING_KEY`),
   `quality jsonb`, timestamps. **No client grants at all.** Status reaches the
-  apps only through Edge Functions.
+  apps only through Edge Functions. Transitions: `consented → active` (robot
+  `store`), `active → consented` (therapist `reenroll`: template wiped, consent
+  kept), `consented|active → withdrawn` (template wiped; final — a new consent
+  is a new row). An active template is never replaced in place.
+* `patient_face_enrollment_events` (20261215100000) — append-only audit trail:
+  `event` (`consent`|`store`|`reenroll`|`withdraw`), `actor_profile_id`,
+  `device_id` (store only), `created_at`. No biometric data. No client grants.
 * `group_sessions` — therapist, name, `scheduled_for date`, `status`
   (`scheduled`|`lobby`|`in_progress`|`completed`|`cancelled`), timestamps,
   `device_id` (set when a robot opens the lobby).
@@ -156,6 +215,13 @@ New tables (RLS on; clients get only what is listed):
 * `navigation_requests` — patient, device (the patient's linked robot),
   `location_label`, `status` (`requested`|`simulated_arrived`|`cancelled`|
   `completed`), `simulated boolean default true`, timestamps.
+
+Current participants of a robot (`private.robot_participants`, used by face
+`store` / `status` / `participants`): the linked members of its live group, the
+patient of its live individual lobby, **or** — only while it has no live lobby
+or group — the patient QR-linked to it (`device_patient_links`, slot `A`,
+`session_id` = that patient's open session on this robot or `null`). This is
+what allows face enrollment at MIRA before any rehabilitation session.
 
 Changes to existing tables:
 
@@ -178,8 +244,8 @@ All use the existing `_shared` auth, JSON and logging helpers.
 | `group-session` | patient | `list_mine` (today's/upcoming, own membership only) |
 | `robot-lobby` (new) | robot | `open {kind?}` → `{qr:"MIRA-LOBBY:<token>", expires_in_seconds, expires_at, lobby_id, status, created}` (one new code per robot per 20 s, else `rate_limited`); `state` → `{device_name, lobby: null \| {status, kind, group, slots[], linked_count, expected_count, plan[]}}`; `start` (closes joining, marks the joined sessions active; **idempotent**: once started it returns the same sessions with `already:true`, which the dashboard uses to resume a group after a reload); `close` |
 | `robot-lobby` | patient | `preview {qr}` → `{device_name, individual, groups:[{id,name,joined}], already_joined, lobby_status}`; `join {qr, kind, group_session_id?}` → `{kind, slot, session_id, group_session_id?, group_name?, lobby_status, linked_count, expected_count, already}` (idempotent); `my_lobby` → `{lobby: null \| {slot, session_id, group_name, lobby_status, linked_count, expected_count}}` |
-| `face-enrollment` (new) | therapist | `consent {patient_id}`, `status {patient_id}`, `withdraw {patient_id}` (wipes ciphertext) |
-| `face-enrollment` | robot | `store {patient_id, embedding, quality, model_version}` (patient must be a current participant with consent), `participants` → embeddings of the current lobby/session participants only |
+| `face-enrollment` (new) | therapist | `consent {patient_id}`, `status {patient_id}`, `reenroll {patient_id}` (authorizes a new capture: wipes the template, keeps consent; `no_consent` if none; idempotent `already:true`), `withdraw {patient_id}` (wipes ciphertext) |
+| `face-enrollment` | robot | `store {patient_id, embedding, quality, model_version}` → `{status:"active", consented_at, enrolled_at, model_version}` (patient must be a current participant with consent; `already_enrolled` if a template exists — needs therapist `reenroll`), `status {patient_id}` → `{status, consented_at, enrolled_at, model_version, withdrawn_at}` (its current participants only, else `not_participant`), `participants` → embeddings of the current participants only; a template stored mid-session is returned at once |
 | `face-enrollment` | patient | `status`, `withdraw` (own) |
 | `kiosk-session` (extended) | robot | new `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode}` → `{attempt_id, attempt_number}`; `finalize_set_attempt {attempt_id, outcome, actual_reps, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` (idempotent; accepts or rejects that attempt's provisional bouts in one transaction); `record_bout_score` gains `set_attempt_id` |
 | `navigation-request` (new) | patient | `call {location_label}`, `cancel` |
@@ -198,7 +264,7 @@ functions: `invalid_request`, `invalid_qr`, `rate_limited`, `token_collision`,
 `member_absent`, `no_participants`, `robot_busy`, `session_open`,
 `session_not_active`, `session_not_available`, `already_completed_today`,
 `no_assignments`, `not_kiosk`, `not_therapist`, `not_participant`, `not_linked`,
-`no_device`, `device_inactive`, `no_consent`, `exercise_not_found`,
+`no_device`, `device_inactive`, `no_consent`, `already_enrolled`, `exercise_not_found`,
 `exercise_not_active`, `attempt_required`, `attempt_in_progress`,
 `attempt_not_found`, `too_many_attempts`, `invalid_outcome`, `invalid_score`,
 `set_already_scored`, `set_already_completed`, `invalid_location`,

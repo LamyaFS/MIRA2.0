@@ -122,13 +122,16 @@ class Control:
             self.hub.unassign(_slot(body["slot"]))
             return 200, self.hub.status()
         if path == "/v1/enroll/capture":
-            _keys(body, {"slot"})
+            _keys(body, {"slot"}, {"requireSinglePerson"})
             slot = _slot(body["slot"])
+            single = body.get("requireSinglePerson", False)
+            if not isinstance(single, bool):
+                raise _bad()
             if not self.hub.is_participant(slot):
                 raise HubError(404, "unknown_slot")
             if self.faces is None:
                 return 200, {"ok": False, "reason": "unavailable"}
-            result = self.faces.enroll(slot)
+            result = self.faces.enroll(slot, require_single=single)
             if result.get("reason") == "busy":
                 raise HubError(409, "busy")
             return 200, result

@@ -8,9 +8,16 @@ Per slot:
 
 Never silently transfer an identity:
   * A bound track missing for longer than TRACK_GRACE_SECONDS, or a NEW track appearing
-    where the bound one was last seen while it is missing, makes the slot uncertain.
+    where the bound one was last seen while it is missing (box overlap >= nearby_iou,
+    or appearing in the very frame the bound track vanished, close to it: a likely
+    ID swap), makes the slot uncertain. A new person elsewhere in the image (someone in
+    the background) never breaks an identified slot.
     Shorter gaps where ByteTrack itself returns the same ID keep the identity (the
     tracker's own association, its 30-frame buffer); the gap frames feed nothing.
+  * An uncertain slot with face templates is re-identified automatically when that
+    participant's face (and nobody else's) clearly matches a track (faces.match); without
+    templates it waits for staff (assign). Staff reconfirmation refuses when two free
+    people are about equally close to where the slot was last seen ("ambiguous").
   * A face binds a track only to a participant whose embeddings match it clearly
     (faces.match). A face matching ANOTHER participant than the bound slot breaks the
     binding; a face matching nobody does not (faces turn away) but confirms nothing.
@@ -24,7 +31,7 @@ as interrupted.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -35,6 +42,17 @@ SLOTS = ("A", "B", "C")
 TRACK_GRACE_SECONDS = 1.0  # ByteTrack's default buffer: 30 frames at 30 fps
 NEARBY_IOU = 0.3
 FORGET_TRACK_SECONDS = 5.0
+
+
+@dataclass(frozen=True)
+class IdentitySettings:
+    """[identity] in the config. PROVISIONAL: chosen from geometry, not validated with
+    MIRA users or cameras."""
+
+    nearby_iou: float = NEARBY_IOU  # a new track overlapping the lost one this much breaks the slot
+    swap_distance: float = 0.5  # ... or appearing the frame it vanished, centre within this x its box diagonal
+    assign_ambiguity_ratio: float = 1.3  # staff assign: 2nd-nearest free person must be this much farther
+    max_templates: int = 10  # face templates kept per slot (enrolment + captures in this session)
 
 
 @dataclass
@@ -65,7 +83,8 @@ def iou(a: np.ndarray, b: np.ndarray) -> float:
 
 class IdentityManager:
     def __init__(self, match_threshold: float, match_margin: float, grace_seconds: float = TRACK_GRACE_SECONDS,
-                 on_break: Callable[[str, str], None] | None = None):
+                 on_break: Callable[[str, str], None] | None = None, settings: IdentitySettings | None = None):
+        self.settings = settings or IdentitySettings()
         self.match_threshold = match_threshold
         self.match_margin = match_margin
         self.grace_seconds = grace_seconds
@@ -74,6 +93,8 @@ class IdentityManager:
         self._live: dict[int, TrackedPerson] = {}
         self._seen: dict[int, tuple[float, float]] = {}  # track ID -> (first, last) seen
         self._t = 0.0
+        self._prev_t: float | None = None  # the previous frame's time (ID-swap rule)
+        self._started = False
 
     # ------------------------------------------------------------ participants
     def set_participants(self, embeddings: dict[str, np.ndarray | None]) -> None:
@@ -95,7 +116,7 @@ class IdentityManager:
     # ------------------------------------------------------------ per frame
     def update(self, t: float, people: tuple[TrackedPerson, ...]) -> dict[str, TrackedPerson | None]:
         """The person feeding each slot in this frame (None: nothing to feed)."""
-        self._t = t
+        self._prev_t, self._t, self._started = (self._t if self._started else None), t, True
         self._live = {p.track_id: p for p in people}
         for tid in self._live:
             first = self._seen.get(tid, (t, t))[0]
@@ -119,9 +140,22 @@ class IdentityManager:
         return out
 
     def _new_track_near(self, s: SlotIdentity) -> bool:
+        """While the bound track is missing: a new track where it was (overlapping its last
+        box), or one that appeared in the very frame it vanished, close to it (ID swap)."""
         bound = self._bound_tracks()
-        return any(tid not in bound and self._seen[tid][0] >= s.last_seen and iou(p.box, s.last_box) >= NEARBY_IOU
-                   for tid, p in self._live.items())
+        last = _centre(s.last_box)
+        diagonal = float(np.hypot(s.last_box[2] - s.last_box[0], s.last_box[3] - s.last_box[1]))
+        vanished_now = self._prev_t is not None and s.last_seen == self._prev_t
+        for tid, p in self._live.items():
+            first = self._seen[tid][0]
+            if tid in bound or first < s.last_seen:
+                continue
+            if iou(p.box, s.last_box) >= self.settings.nearby_iou:
+                return True
+            if vanished_now and first == self._t and \
+                    float(np.linalg.norm(_centre(p.box) - last)) <= self.settings.swap_distance * diagonal:
+                return True
+        return False
 
     def _bound_tracks(self) -> set[int]:
         return {s.track_id for s in self.slots.values() if s.identity == "identified"}
@@ -157,20 +191,48 @@ class IdentityManager:
             self._break(target, "track_changed")  # same person, new track: still an interruption
         self._bind(target, person, "face")
 
-    # ------------------------------------------------------------ staff actions
-    def assign(self, slot: str, image_size: tuple[int, int]) -> bool:
-        """Supervised: the unassigned person nearest the image centre goes to `slot`."""
-        bound = self._bound_tracks()
-        free = [p for tid, p in self._live.items() if tid not in bound]
-        if not free:
+    def add_template(self, slot: str, track_id: int, embedding: np.ndarray) -> bool:
+        """An enrolment captured now from the person bound to `slot` (same track all along)
+        becomes one of the slot's face templates at once. Newest kept, max_templates."""
+        s = self.slots.get(slot)
+        if s is None or s.identity != "identified" or s.track_id != track_id:
             return False
-        centre = np.array(image_size, dtype=float) / 2
-        person = min(free, key=lambda p: float(np.linalg.norm((p.box[:2] + p.box[2:]) / 2 - centre)))
+        v = normalize(embedding)[None, :]
+        s.embeddings = v if s.embeddings is None else np.concatenate([s.embeddings, v])[-self.settings.max_templates:]
+        return True
+
+    def template_count(self, slot: str) -> int:
+        s = self.slots.get(slot)
+        return 0 if s is None or s.embeddings is None else int(len(s.embeddings))
+
+    # ------------------------------------------------------------ staff actions
+    def assign(self, slot: str, image_size: tuple[int, int]) -> str:
+        """Supervised (staff confirmed): "ok" | "no_person" | "ambiguous".
+
+        The free person nearest where the slot was last seen (an uncertain slot), else
+        nearest the image centre. Refused when the second-nearest free person is not
+        clearly farther (assign_ambiguity_ratio): staff then ask the others to step aside."""
+        bound = self._bound_tracks()
         s = self.slots[slot]
         if s.identity == "identified":
+            bound.discard(s.track_id)  # re-pointing a bound slot may pick its own person again
+        free = [p for tid, p in self._live.items() if tid not in bound]
+        if not free:
+            return "no_person"
+        if s.identity == "uncertain" and s.last_box is not None:
+            reference = _centre(s.last_box)
+        else:
+            reference = np.array(image_size, dtype=float) / 2
+        ranked = sorted(free, key=lambda p: float(np.linalg.norm(_centre(p.box) - reference)))
+        if len(ranked) > 1:
+            d1 = float(np.linalg.norm(_centre(ranked[0].box) - reference))
+            d2 = float(np.linalg.norm(_centre(ranked[1].box) - reference))
+            if d2 < self.settings.assign_ambiguity_ratio * d1:
+                return "ambiguous"
+        if s.identity == "identified":
             self._break(s, "reassigned")
-        self._bind(s, person, "supervised")
-        return True
+        self._bind(s, ranked[0], "supervised")
+        return "ok"
 
     def unassign(self, slot: str) -> None:
         self._break(self.slots[slot], "unassigned", identity="unidentified")
@@ -184,3 +246,7 @@ class IdentityManager:
         """(anyone has a face enrolment, someone enrolled is not identified yet)."""
         enrolled = [s for s in self.slots.values() if s.embeddings is not None]
         return bool(enrolled), any(s.identity != "identified" for s in enrolled)
+
+
+def _centre(box: np.ndarray) -> np.ndarray:
+    return (np.asarray(box[:2], dtype=float) + np.asarray(box[2:4], dtype=float)) / 2

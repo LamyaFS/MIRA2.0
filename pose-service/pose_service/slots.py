@@ -10,6 +10,15 @@ Without participants (the existing single-person kiosk) slot A follows one perso
 before: the tracked person kept from the previous frame, else the largest box, with
 `persons` = everyone the tracker sees (bouts then refuse "two_people" as before).
 
+Stale data is never shown as live: when the camera service reports that the newest
+frame is too old (camera stalled or recovering), every slot reports no visibility,
+not ready and no idle time until fresh frames arrive.
+
+Inactivity: while a set is active, each identified slot reports `idleSeconds`, the time
+since its person last moved noticeably (any visible joint moving more than
+idle_motion_fraction of the person's box height from where it was). PROVISIONAL
+threshold, not validated with patients.
+
 Only booleans, counts and outcomes leave this module: no coordinates, images or embeddings.
 """
 
@@ -37,6 +46,8 @@ VISIBILITY_MIN_FRACTION = 0.5  # a joint is visible if seen in at least half of 
 REP_EXERCISES_2D = ("E1", "E2", "E5")  # E3/E4 measure rotation in depth
 SET_MAX_SECONDS = 600.0
 NOBODY: frozenset[int] = frozenset()
+IDLE_MOTION_FRACTION = 0.06  # of the person's box height; provisional
+ASSIGN_REFUSALS = {"no_person": "no_person", "ambiguous": "ambiguous"}
 
 
 class HubError(Exception):
@@ -92,6 +103,34 @@ class SetState:
             self.frames.popleft()
 
 
+class MotionTracker:
+    """Seconds since the person last moved noticeably (image keypoints, both cameras)."""
+
+    def __init__(self, fraction: float = IDLE_MOTION_FRACTION):
+        self.fraction = fraction
+        self._ref: dict[int, np.ndarray] = {}
+        self.last_move: float | None = None
+
+    def reset(self) -> None:
+        self._ref, self.last_move = {}, None
+
+    def observe(self, t: float, person: TrackedPerson) -> None:
+        height = float(person.box[3] - person.box[1])
+        joints = {j: np.asarray(person.keypoints[j], dtype=float) for j in person.visible if 0 <= j < len(person.keypoints)}
+        if self.last_move is None or height <= 0:
+            self._ref, self.last_move = joints, t
+            return
+        common = [j for j in joints if j in self._ref]
+        moved = any(float(np.linalg.norm(joints[j] - self._ref[j])) > self.fraction * height for j in common)
+        if moved or not common:
+            self._ref, self.last_move = joints, t
+
+    def idle(self, now: float | None) -> float | None:
+        if self.last_move is None or now is None:
+            return None
+        return round(max(0.0, now - self.last_move), 1)
+
+
 class SlotContext:
     def __init__(self, slot: str, reps: RepCounters, analyzer: BoutAnalyzer):
         self.slot = slot
@@ -99,6 +138,7 @@ class SlotContext:
         self.analyzer = analyzer
         self.frames = analyzer.buffer
         self.visibility = VisibilitySmoother()
+        self.motion = MotionTracker()
         self.set: SetState | None = None
 
     def observe(self, frame: PoseFrame, visible: frozenset[int], depth: bool) -> None:
@@ -127,8 +167,13 @@ def _frame(t: float, person: TrackedPerson | None, persons: int) -> PoseFrame:
 
 class SlotHub:
     def __init__(self, make_context: Callable[[str], SlotContext], identity: IdentityManager, legacy=None,
-                 activity: Callable[[np.ndarray], np.ndarray] | None = None, flip_x: bool = False):
+                 activity: Callable[[np.ndarray], np.ndarray] | None = None, flip_x: bool = False,
+                 idle_motion_fraction: float = IDLE_MOTION_FRACTION):
         self.lock = threading.RLock()
+        # Camera liveness ({"cameraLive", "frameAgeMs", "cameraState"}), set by the camera
+        # service; None (tests, no service) = always live.
+        self.liveness: Callable[[], dict] | None = None
+        self.idle_motion_fraction = idle_motion_fraction
         self.make_context = make_context
         self.identity = identity
         identity.on_break = self._on_break
@@ -156,6 +201,7 @@ class SlotHub:
                     person = routed.get(slot)
                     frame = _frame(obs.t, person, 1 if person is not None else 0)
                     ctx.observe(frame, person.visible if person is not None else NOBODY, obs.depth)
+                    self._track_motion(slot, ctx, obs.t, person)
                     frame_a = frame if slot == "A" else frame_a
             else:
                 person = self._primary(obs.people)
@@ -163,6 +209,14 @@ class SlotHub:
                 self.contexts["A"].observe(frame_a, person.visible if person is not None else NOBODY, obs.depth)
             if self.legacy is not None:
                 self.legacy.observe(frame_a, obs.depth, self.contexts["A"].reps.snapshot(), self._summary())
+
+    def _track_motion(self, slot: str, ctx: SlotContext, t: float, person: TrackedPerson | None) -> None:
+        state = self.identity.slots.get(slot)
+        if ctx.set is None or not ctx.set.active or state is None or state.identity != "identified":
+            ctx.motion.reset()
+        elif person is not None:
+            ctx.motion.fraction = self.idle_motion_fraction
+            ctx.motion.observe(t, person)
 
     def _primary(self, people: tuple[TrackedPerson, ...]) -> TrackedPerson | None:
         """Single-person mode: keep the same track, else the largest person."""
@@ -222,10 +276,13 @@ class SlotHub:
             self.session_key = session_key if participants else None
 
     def assign(self, slot: str) -> None:
+        """Staff confirmation; works during the slot's active set too (only frames from
+        now on feed it; the set stays marked interrupted)."""
         with self.lock:
             self._participant(slot)
-            if not self.identity.assign(slot, self._image_size):
-                raise HubError(409, "no_person")
+            outcome = self.identity.assign(slot, self._image_size)
+            if outcome != "ok":
+                raise HubError(409, ASSIGN_REFUSALS[outcome])
 
     def unassign(self, slot: str) -> None:
         with self.lock:
@@ -256,6 +313,10 @@ class SlotHub:
         with self.lock:
             return self.identity.track_of(slot)
 
+    def add_template(self, slot: str, track_id: int, embedding: np.ndarray) -> bool:
+        with self.lock:
+            return self.identity.add_template(slot, track_id, embedding)
+
     # ------------------------------------------------------------ sets
     def any_set_active(self) -> bool:
         with self.lock:
@@ -269,6 +330,7 @@ class SlotHub:
                     return
                 raise HubError(409, "set_active")
             ctx.set = SetState(exercise, attempt_key, self.latest_t, self.depth)
+            ctx.motion.reset()
 
     def stop_set(self, slot: str, attempt_key: str) -> None:
         with self.lock:
@@ -301,10 +363,16 @@ class SlotHub:
     def rep_exercises(self) -> tuple[str, ...]:
         return EXERCISES if self.depth else REP_EXERCISES_2D
 
-    def _slot_status(self, slot: str) -> dict:
+    def _live(self) -> dict:
+        if self.liveness is None:
+            return {"cameraLive": True, "frameAgeMs": None, "cameraState": None, "lowFrameRate": False}
+        return self.liveness()
+
+    def _slot_status(self, slot: str, live: bool = True) -> dict:
         ctx = self.contexts[slot]
         state = self.identity.slots.get(slot)
-        shown = state is None or state.identity == "identified"  # slot A without participants: always
+        # slot A without participants: always; never from stale frames
+        shown = (state is None or state.identity == "identified") and live
         counts = {code: c.count for code, c in ctx.reps.counters.items()}
         supported = self.rep_exercises()
         return {
@@ -319,17 +387,22 @@ class SlotHub:
         slots = list(self.identity.slots) or ["A"]
         out = {}
         for slot in slots:
-            st = self._slot_status(slot)
+            st = self._slot_status(slot)  # the feed is written on fresh frames only
             out[slot] = {"reps": st["reps"], "visibility": st["visibility"]}
         return out
 
     def status(self) -> dict:
+        live = self._live()
         with self.lock:
             slots = []
             for slot in sorted(self.identity.slots):
                 state, ctx = self.identity.slots[slot], self.contexts[slot]
+                active = ctx.set is not None and ctx.set.active
+                idle = ctx.motion.idle(self.latest_t) if active and state.identity == "identified" and \
+                    live["cameraLive"] else None
                 slots.append({"slot": slot, "identity": state.identity, "method": state.method,
-                              "tracking": state.tracking, **self._slot_status(slot),
-                              "setActive": ctx.set is not None and ctx.set.active})
-            return {"v": 1, "sessionKey": self.session_key, "cameraSource": self.source, "persons": self.persons,
-                    "slots": slots}
+                              "tracking": state.tracking, **self._slot_status(slot, live["cameraLive"]),
+                              "setActive": active, "idleSeconds": idle,
+                              "faceTemplates": self.identity.template_count(slot)})
+            return {"v": 1, "sessionKey": self.session_key, "cameraSource": self.source,
+                    "persons": self.persons if live["cameraLive"] else 0, **live, "slots": slots}
