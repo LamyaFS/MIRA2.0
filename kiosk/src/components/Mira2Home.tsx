@@ -104,7 +104,12 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
             </div>
           </main>
         ) : (
-          <RobotHome refreshKey={refreshKey} onSessionStarted={started} onLinkedChange={onLinkedChange} />
+          <RobotHome
+            refreshKey={refreshKey}
+            onSessionStarted={started}
+            onLinkedChange={onLinkedChange}
+            faceEnrollmentApi={flags.faceId ? api : null}
+          />
         )}
         {!api.mock ? (
           <button className="btn btn-outline mode-back" onClick={back}>

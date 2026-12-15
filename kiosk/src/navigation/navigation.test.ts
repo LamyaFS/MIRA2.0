@@ -26,3 +26,12 @@ test('always treated as a simulation; only requested/arrived are open', () => {
   assert.match(SIMULATION_LABEL, /SIMULATION/);
   assert.match(SIMULATION_LABEL, /not moving/);
 });
+
+test('simulated trip progress: stages in order, clamped, labelled simulated', async () => {
+  const { tripProgress, TRIP_STAGE_TEXT, SIM_TRIP_SECONDS } = await import('./navigation.ts');
+  assert.deepEqual(tripProgress(-5), { fraction: 0, stage: 'leaving' });
+  assert.equal(tripProgress(SIM_TRIP_SECONDS * 500).stage, 'on_the_way');
+  assert.equal(tripProgress(SIM_TRIP_SECONDS * 800).stage, 'arriving');
+  assert.deepEqual(tripProgress(SIM_TRIP_SECONDS * 5000), { fraction: 1, stage: 'arrived' });
+  for (const text of Object.values(TRIP_STAGE_TEXT)) assert.match(text, /simulated/);
+});

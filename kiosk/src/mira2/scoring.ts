@@ -17,9 +17,22 @@ export function parseScoringFlag(body: unknown): boolean | null {
   return isRecord(body) && typeof body.scoring === 'boolean' ? body.scoring : null;
 }
 
+// /v1/cameras "capabilities.scoring" of the ACTIVE camera (webcam: false, the
+// scorer needs metric 3D). /v1/health "scoring" only says the scorer is loaded.
+export function parseCapabilityScoring(body: unknown): boolean | null {
+  return isRecord(body) && isRecord(body.capabilities) && typeof body.capabilities.scoring === 'boolean' ? body.capabilities.scoring : null;
+}
+
+// Scoring is available only when the scorer is loaded AND the active camera
+// supports it. Either one saying "no" wins; unknown stays unknown.
+export function combineScoring(health: boolean | null, capability: boolean | null): boolean | null {
+  if (health === false || capability === false) return false;
+  return health;
+}
+
 export async function fetchScoringAvailable(client: PoseClient): Promise<boolean | null> {
-  const r = await client.get('/v1/health');
-  return r.status === 200 ? parseScoringFlag(r.body) : null;
+  const [h, c] = await Promise.all([client.get('/v1/health'), client.get('/v1/cameras')]);
+  return combineScoring(h.status === 200 ? parseScoringFlag(h.body) : null, c.status === 200 ? parseCapabilityScoring(c.body) : null);
 }
 
 // Every bout so far came back "unavailable" (no scorer), and there is at least one.

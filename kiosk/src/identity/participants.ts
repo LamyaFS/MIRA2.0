@@ -23,13 +23,24 @@ export interface ParticipantSlot {
   setActive: boolean;
   reps: Partial<Record<ExerciseCode, number>>;
   repsEpoch: string | null;
+  // Seconds without meaningful movement while this slot's set is active
+  // (null: no set, not identified, or an older service without it).
+  idleSeconds: number | null;
+  faceTemplates: number; // count only (0: no face code for this slot)
 }
+
+export type CameraState = 'running' | 'stalled' | 'recovering';
 
 export interface ParticipantsState {
   sessionKey: string | null;
   cameraSource: CameraSourceId | null;
   persons: number;
   slots: ParticipantSlot[];
+  // Camera health (null: older service that does not report it).
+  cameraLive: boolean | null;
+  frameAgeMs: number | null;
+  cameraState: CameraState | null;
+  lowFrameRate: boolean; // steady low frame rate (report only; e.g. dim light)
 }
 
 const IDENTITIES: readonly string[] = ['unidentified', 'identified', 'uncertain'];
@@ -55,6 +66,10 @@ function parseSlot(value: unknown): ParticipantSlot | null {
   }
   const epoch = value.repsEpoch;
   if (epoch !== undefined && epoch !== null && typeof epoch !== 'string') return null;
+  const idle = value.idleSeconds;
+  if (idle !== undefined && idle !== null && (!isFiniteNumber(idle) || idle < 0)) return null;
+  const templates = value.faceTemplates;
+  if (templates !== undefined && templates !== null && (!isFiniteNumber(templates) || !Number.isInteger(templates) || templates < 0)) return null;
   return {
     slot: value.slot,
     identity: value.identity as Identity,
@@ -66,8 +81,12 @@ function parseSlot(value: unknown): ParticipantSlot | null {
     setActive: value.setActive,
     reps,
     repsEpoch: typeof epoch === 'string' ? epoch : null,
+    idleSeconds: isFiniteNumber(idle) ? idle : null,
+    faceTemplates: isFiniteNumber(templates) ? templates : 0,
   };
 }
+
+const CAMERA_STATES: readonly string[] = ['running', 'stalled', 'recovering'];
 
 // GET /v1/participants. Strict: anything unexpected = no data (null).
 export function parseParticipants(value: unknown): ParticipantsState | null {
@@ -81,11 +100,34 @@ export function parseParticipants(value: unknown): ParticipantsState | null {
     if (!slot || slots.some((s) => s.slot === slot.slot)) return null;
     slots.push(slot);
   }
+  const live = value.cameraLive;
+  if (live !== undefined && live !== null && typeof live !== 'boolean') return null;
+  const age = value.frameAgeMs;
+  if (age !== undefined && age !== null && (!isFiniteNumber(age) || age < 0)) return null;
+  const low = value.lowFrameRate;
+  if (low !== undefined && low !== null && typeof low !== 'boolean') return null;
+  const cam = value.cameraState;
+  if (cam !== undefined && cam !== null && (typeof cam !== 'string' || !CAMERA_STATES.includes(cam))) return null;
   return {
     sessionKey: typeof value.sessionKey === 'string' ? value.sessionKey : null,
     cameraSource: isCameraSource(value.cameraSource) ? value.cameraSource : null,
     persons: value.persons,
     slots,
+    cameraLive: typeof live === 'boolean' ? live : null,
+    frameAgeMs: isFiniteNumber(age) ? age : null,
+    cameraState: typeof cam === 'string' ? (cam as CameraState) : null,
+    lowFrameRate: low === true,
+  };
+}
+
+// While the camera is not delivering live frames (stalled / reconnecting, or
+// frames too old), nothing about the patients' bodies is known: visibility and
+// readiness are cleared so stale joints are never shown as live.
+export function withoutStaleBodies(state: ParticipantsState): ParticipantsState {
+  if (state.cameraLive !== false) return state;
+  return {
+    ...state,
+    slots: state.slots.map((s) => ({ ...s, visibility: null, visibleAll: false, readyForSeconds: 0, idleSeconds: null })),
   };
 }
 
@@ -139,18 +181,28 @@ export interface CaptureQuality {
   score: number | null;
 }
 
-export type CaptureResult =
-  | { ok: true; embedding: Embedding; quality: CaptureQuality; modelVersion: string }
-  | { ok: false; reason: 'no_face' | 'multiple_faces' | 'low_quality' | 'not_tracked' | 'unavailable' };
+export type CaptureFailure =
+  | 'no_face'
+  | 'multiple_faces'
+  | 'low_quality'
+  | 'not_tracked'
+  | 'inconsistent_samples'
+  | 'multiple_people'
+  | 'busy'
+  | 'unavailable';
 
-const CAPTURE_REASONS: readonly string[] = ['no_face', 'multiple_faces', 'low_quality', 'not_tracked'];
+export type CaptureResult =
+  | { ok: true; embedding: Embedding; quality: CaptureQuality; modelVersion: string; attached: boolean }
+  | { ok: false; reason: CaptureFailure };
+
+const CAPTURE_REASONS: readonly string[] = ['no_face', 'multiple_faces', 'low_quality', 'not_tracked', 'inconsistent_samples', 'multiple_people'];
 
 // POST /v1/enroll/capture response.
 export function parseCapture(value: unknown): CaptureResult {
   if (!isRecord(value)) return { ok: false, reason: 'unavailable' };
   if (value.ok === false) {
     return typeof value.reason === 'string' && CAPTURE_REASONS.includes(value.reason)
-      ? { ok: false, reason: value.reason as 'no_face' }
+      ? { ok: false, reason: value.reason as CaptureFailure }
       : { ok: false, reason: 'unavailable' };
   }
   if (value.ok !== true || !isEmbedding(value.embedding) || typeof value.modelVersion !== 'string' || !value.modelVersion) {
@@ -163,14 +215,19 @@ export function parseCapture(value: unknown): CaptureResult {
     embedding: value.embedding,
     quality: { samples: q.samples, faceSize: isFiniteNumber(q.faceSize) ? q.faceSize : null, score: isFiniteNumber(q.score) ? q.score : null },
     modelVersion: value.modelVersion,
+    attached: value.attached === true, // active in this session right away
   };
 }
 
-export const CAPTURE_FAILURE_TEXT: Record<Exclude<CaptureResult, { ok: true }>['reason'], string> = {
-  no_face: 'MIRA could not see a face. Please look at MIRA.',
-  multiple_faces: 'MIRA saw more than one face. Only this patient should be close to MIRA.',
-  low_quality: 'The picture was not clear enough. Please stand still, facing MIRA, in good light.',
-  not_tracked: 'This patient must be confirmed by staff first.',
+// What went wrong and what to do (shown to the patient and staff).
+export const CAPTURE_FAILURE_TEXT: Record<CaptureFailure, string> = {
+  no_face: 'MIRA could not see a face. Please look straight at MIRA, and remove a hat, mask or sunglasses.',
+  multiple_faces: 'MIRA saw more than one face near this patient. Only this patient should be close to MIRA.',
+  low_quality: 'The picture was not clear enough. Please stand still about 1.5 m away, facing MIRA, with the light in front of you.',
+  not_tracked: 'MIRA is not following this patient right now. Please stand in view; staff may need to confirm the patient first.',
+  inconsistent_samples: 'The pictures did not match each other. Please stand still and keep looking at MIRA, then try again.',
+  multiple_people: 'Someone else is in view. Only the patient should stand in front of MIRA while the face is saved.',
+  busy: 'MIRA is already saving a face. Please wait a moment and try again.',
   unavailable: 'The camera service is not available.',
 };
 
@@ -201,18 +258,44 @@ export async function fetchParticipants(client: PoseClient): Promise<Participant
   return r.status === 200 ? parseParticipants(r.body) : null;
 }
 
-export async function assignSupervised(client: PoseClient, slot: Slot): Promise<boolean> {
+export type AssignFailure = 'no_person' | 'ambiguous' | 'unknown_slot' | 'unavailable';
+export type AssignResult = { ok: true } | { ok: false; reason: AssignFailure };
+
+const ASSIGN_REASONS: readonly string[] = ['no_person', 'ambiguous', 'unknown_slot'];
+
+// Staff confirmation (/v1/assign): the pose service picks the person, by the
+// slot's last known position (else the image centre), and refuses when it
+// cannot tell two people apart ("ambiguous"). Stays labelled "supervised".
+export async function assignSupervised(client: PoseClient, slot: Slot): Promise<AssignResult> {
   const r = await client.post('/v1/assign', { slot, method: 'supervised' });
-  return r.status === 200;
+  if (r.status === 200) return { ok: true };
+  const code = isRecord(r.body) && typeof r.body.code === 'string' ? r.body.code : '';
+  return { ok: false, reason: ASSIGN_REASONS.includes(code) ? (code as AssignFailure) : 'unavailable' };
 }
+
+export const ASSIGN_FAILURE_TEXT: Record<AssignFailure, string> = {
+  no_person: 'MIRA could not find a person to confirm. Ask the patient to stand in view, in their own place.',
+  ambiguous: 'MIRA cannot tell which person this is. Please ask the other people to step aside, then confirm again.',
+  unknown_slot: 'This patient is not part of the current session on the camera. Please go back and start again.',
+  unavailable: 'The camera service is not available.',
+};
 
 export async function unassign(client: PoseClient, slot: Slot): Promise<boolean> {
   const r = await client.post('/v1/unassign', { slot });
   return r.status === 200;
 }
 
-export async function captureFace(client: PoseClient, slot: Slot): Promise<CaptureResult> {
-  const r = await client.post('/v1/enroll/capture', { slot }, 20_000);
+// requireSinglePerson: the dedicated enrollment screen; the service refuses
+// with "multiple_people" while anyone else is in view. An older service that
+// does not know the flag answers 400: the call is repeated without it (the
+// screen itself also checks that one person is in view).
+export async function captureFace(client: PoseClient, slot: Slot, options: { requireSinglePerson?: boolean } = {}): Promise<CaptureResult> {
+  const body: Record<string, unknown> = { slot };
+  if (options.requireSinglePerson) body.requireSinglePerson = true;
+  let r = await client.post('/v1/enroll/capture', body, 20_000);
+  if (r.status === 400 && options.requireSinglePerson) r = await client.post('/v1/enroll/capture', { slot }, 20_000);
   if (r.status === 0) return { ok: false, reason: 'unavailable' };
+  if (r.status === 409 && isRecord(r.body) && r.body.code === 'busy') return { ok: false, reason: 'busy' };
+  if (r.status !== 200) return { ok: false, reason: 'unavailable' };
   return parseCapture(r.body);
 }

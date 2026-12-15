@@ -9,6 +9,12 @@
 //   different exercise gives a calm reminder on that card (one warning gate
 //   per slot). No scores are ever shown or spoken on this shared screen.
 // * Server: kiosk-session start/complete/skip_exercise per member session_id.
+// * Recovery, per slot only: an uncertain identity pauses that patient's
+//   counting (the pose service never counts it either) until the face matches
+//   again or staff confirm (/v1/assign, stays "supervised"); a long stillness
+//   (idleSeconds) asks "Still with us?", then offers a break / restart; a
+//   break pauses only that patient. The camera banner appears only after a
+//   grace period, and stale joints are never shown.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -23,6 +29,7 @@ import {
   endRest,
   groupExerciseDone,
   repeatSet,
+  restartSet,
   skipSlot,
   slotCompletionValues,
   slotRun,
@@ -31,8 +38,11 @@ import {
   toReview,
   type GroupExerciseRun,
 } from '../group/groupFlow';
+import { idleLevel, nextDismissal, type IdleLevel } from '../group/inactivity';
 import type { GroupMemberSession } from '../group/lobby';
 import { INITIAL_SLOT_REPS, observeSlotReps, rebaselineSlot, type SlotRepsState } from '../group/slotReps';
+import { ASSIGN_FAILURE_TEXT, assignSupervised } from '../identity/participants';
+import { useCameraIssue } from '../identity/useCameraIssue';
 import { useParticipants } from '../identity/useParticipants';
 import { INITIAL_TRACKER, observeVisibility, visibilityView, type VisibilityTracker, type VisibilityView } from '../identity/visibility';
 import { exerciseTitle } from '../lib/format';
@@ -47,6 +57,7 @@ import type { KioskSessionExercise } from '../types';
 import { verifierDeps } from '../verification/deps';
 import { SlotVerifier } from '../verification/slotVerifier';
 import type { SetVerification } from '../verification/verify';
+import { CameraBanner } from './CameraBanner';
 import { DemoOverlay } from './DemoOverlay';
 import { ExerciseVideo } from './ExerciseVideo';
 import { GroupSlotCard } from './GroupSlotCard';
@@ -118,7 +129,19 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   const chains = useRef<Partial<Record<Slot, Promise<unknown>>>>({});
   const mounted = useRef(true);
   const participants = useParticipants(api, !manual);
+  const cameraIssue = useCameraIssue(participants.state, participants.fresh, !manual);
   const member = (slot: Slot) => members.find((m) => m.slot === slot)!;
+  // Per-slot recovery state.
+  const [paused, setPaused] = useState<Partial<Record<Slot, boolean>>>({});
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+  const [dismissed, setDismissed] = useState<Partial<Record<Slot, number | null>>>({});
+  const [forcedRecovery, setForcedRecovery] = useState<Partial<Record<Slot, boolean>>>({});
+  const [confirmMsg, setConfirmMsg] = useState<Partial<Record<Slot, string>>>({});
+  const [confirming, setConfirming] = useState<Slot | null>(null);
+  const [staffConfirm, setStaffConfirm] = useState<Slot | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -228,7 +251,8 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         s.phase === 'resting',
       );
       if (!p) continue;
-      const counting = s.phase === 'exercising' && !setTargetReached(s.progress) && p.identity === 'identified';
+      // Never under an uncertain identity, and not while this patient is on a break.
+      const counting = s.phase === 'exercising' && !setTargetReached(s.progress) && p.identity === 'identified' && !pausedRef.current[s.slot];
       const observed = observeSlotReps(repsRef.current[s.slot] ?? INITIAL_SLOT_REPS, p.reps[exercise.code as keyof typeof p.reps], p.repsEpoch, counting);
       repsRef.current[s.slot] = observed.state;
       if (observed.newReps > 0) {
@@ -237,6 +261,20 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
       }
     }
     if (next !== runRef.current) setRun(next);
+    // A "Continue" stays valid only while the patient keeps still.
+    setDismissed((all) => {
+      let changed = false;
+      const out: Partial<Record<Slot, number | null>> = { ...all };
+      for (const [slot, at] of Object.entries(all) as [Slot, number | null][]) {
+        const idle = state?.slots.find((x) => x.slot === slot)?.idleSeconds ?? null;
+        const kept = nextDismissal(idle, at ?? null);
+        if (kept !== at) {
+          out[slot] = kept;
+          changed = true;
+        }
+      }
+      return changed ? out : all;
+    });
   }, [participants.state, exercise.code, setRun, trackBouts]);
 
   // Rest timers, notices, and moving on once everyone is done.
@@ -378,20 +416,83 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
     });
   }
 
+  // ------------------------------------------------ per-slot recovery
+
+  const confirmSlot = async (slot: Slot) => {
+    setStaffConfirm(null);
+    setConfirming(slot);
+    setConfirmMsg((m) => ({ ...m, [slot]: undefined }));
+    const result = await assignSupervised(api.pose, slot);
+    if (!mounted.current) return;
+    setConfirming(null);
+    setConfirmMsg((m) => ({ ...m, [slot]: result.ok ? undefined : ASSIGN_FAILURE_TEXT[result.reason] }));
+  };
+
+  const idleFor = (slot: Slot, phase: GroupExerciseRun['slots'][number]['phase']): IdleLevel => {
+    if (forcedRecovery[slot] && phase === 'exercising' && !paused[slot]) return 'recovery';
+    const idle = participants.state?.slots.find((x) => x.slot === slot)?.idleSeconds ?? null;
+    return idleLevel(idle, phase, paused[slot] === true, dismissed[slot] ?? null);
+  };
+
+  const idleContinue = (slot: Slot) => {
+    const idle = participants.state?.slots.find((x) => x.slot === slot)?.idleSeconds ?? null;
+    setDismissed((d) => ({ ...d, [slot]: idle }));
+    setForcedRecovery((f) => ({ ...f, [slot]: false }));
+  };
+
+  const takeBreak = (slot: Slot) => {
+    setPaused((p) => ({ ...p, [slot]: true }));
+    setForcedRecovery((f) => ({ ...f, [slot]: false }));
+    voice.speak([`${labels[slot]}, take your time. Tap continue when you are ready.`]);
+  };
+
+  const resume = (slot: Slot) => {
+    // Counting starts from the current camera count: nothing during the break counts.
+    repsRef.current[slot] = rebaselineSlot(repsRef.current[slot] ?? INITIAL_SLOT_REPS);
+    setPaused((p) => ({ ...p, [slot]: false }));
+    setDismissed((d) => ({ ...d, [slot]: null }));
+  };
+
+  // Start the current set again: the old attempt is abandoned (its bouts are
+  // rejected), a new attempt for the same set number starts.
+  const restartSlotSet = (slot: Slot) => {
+    const s = slotRun(runRef.current, slot);
+    if (!s || s.phase !== 'exercising') return;
+    verifiers.get(slot)?.cancel(s.progress.repetitionsInSet);
+    const next = restartSet(runRef.current, slot, clock());
+    setRun(next);
+    setPaused((p) => ({ ...p, [slot]: false }));
+    setForcedRecovery((f) => ({ ...f, [slot]: false }));
+    setDismissed((d) => ({ ...d, [slot]: null }));
+    setCheckText((t) => ({ ...t, [slot]: undefined }));
+    startSlotSet(slot, slotRun(next, slot)!.progress.currentSet);
+  };
+
   const trackingText = (slot: Slot): string => {
     if (manual) return 'Count by hand';
     const p = participants.state?.slots.find((x) => x.slot === slot);
-    if (!p) return 'Camera not available — count by hand';
-    if (p.identity !== 'identified') return 'Not recognised — count by hand';
+    if (cameraIssue === 'reconnecting') return 'Camera reconnecting — counting paused';
+    if (!p) return cameraIssue === 'unavailable' ? 'Camera not available — count by hand' : 'Starting the camera…';
+    if (paused[slot]) return 'On a break';
+    if (p.identity !== 'identified') return 'Identity check — counting paused';
     if (p.tracking === 'lost') return 'MIRA cannot see you';
     if (p.tracking === 'uncertain') return 'Please spread out a little';
     return 'MIRA is counting';
+  };
+
+  // Camera identification in use and this slot's identity is not confirmed.
+  const identityCheckFor = (slot: Slot) => {
+    if (manual || cameraIssue !== null) return null;
+    const p = participants.state?.slots.find((x) => x.slot === slot);
+    if (!p || p.identity === 'identified') return null;
+    return { message: confirmMsg[slot] ?? null, busy: confirming === slot };
   };
 
   const steps = instructionSteps(exercise.instructions).slice(0, 4);
 
   return (
     <main className="screen group-exec">
+      <CameraBanner problem={cameraIssue} slow={participants.state?.lowFrameRate === true} />
       {demo ? <DemoOverlay code={exercise.code} name={exerciseTitle(exercise)} onClose={() => setDemo(false)} /> : null}
       <section className="group-exec-demo">
         <header>
@@ -441,6 +542,15 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
               onWatchDemo={() => setDemo(true)}
               onContinue={() => continueSlot(s.slot)}
               onStaffSkip={() => setStaffSkip(s.slot)}
+              identityCheck={identityCheckFor(s.slot)}
+              onStaffConfirm={() => setStaffConfirm(s.slot)}
+              idle={idleFor(s.slot, s.phase)}
+              paused={paused[s.slot] === true}
+              onIdleContinue={() => idleContinue(s.slot)}
+              onBreak={() => takeBreak(s.slot)}
+              onResume={() => resume(s.slot)}
+              onRestartSet={() => restartSlotSet(s.slot)}
+              onStaffHelp={() => setForcedRecovery((f) => ({ ...f, [s.slot]: true }))}
             />
           );
         })}
@@ -453,6 +563,13 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         <p className="group-exec-foot">Each person moves at their own pace. We continue when everyone has finished.</p>
       </footer>
 
+      {staffConfirm ? (
+        <StaffPin
+          purpose={`confirming that this is ${labels[staffConfirm]}`}
+          onConfirmed={() => void confirmSlot(staffConfirm)}
+          onCancel={() => setStaffConfirm(null)}
+        />
+      ) : null}
       {staffSkip ? (
         <StaffPin purpose={`skipping this exercise for ${labels[staffSkip]}`} onConfirmed={() => staffSkipSlot(staffSkip)} onCancel={() => setStaffSkip(null)} />
       ) : null}

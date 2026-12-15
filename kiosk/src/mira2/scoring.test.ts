@@ -58,3 +58,21 @@ test('no score is ever spoken, shown as 0 or averaged when scoring is unavailabl
   assert.ok(!/\b0(\.0)? \/ 50/.test(summary.rows[0]!.text));
   assert.match(SCORES_UNAVAILABLE_TEXT, /not available on this system yet/);
 });
+
+test('webcam: the scorer is loaded but the active camera cannot score -> unavailable', async () => {
+  const { combineScoring, parseCapabilityScoring, fetchScoringAvailable } = await import('./scoring.ts');
+  assert.equal(parseCapabilityScoring({ capabilities: { scoring: false } }), false);
+  assert.equal(parseCapabilityScoring({ capabilities: {} }), null);
+  assert.equal(parseCapabilityScoring(null), null);
+  assert.equal(combineScoring(true, false), false);
+  assert.equal(combineScoring(true, true), true);
+  assert.equal(combineScoring(true, null), true); // older service without capabilities
+  assert.equal(combineScoring(null, false), false);
+  assert.equal(combineScoring(false, true), false);
+  const client = {
+    get: async (path: string) =>
+      path === '/v1/health' ? { status: 200, body: { scoring: true } } : { status: 200, body: { capabilities: { scoring: false } } },
+    post: async () => ({ status: 0, body: null }),
+  };
+  assert.equal(await fetchScoringAvailable(client as never), false);
+});

@@ -30,6 +30,10 @@ import { Countdown } from './Countdown';
 import { ExerciseImage } from './ExerciseImage';
 import { ExerciseResultScreen } from './ExerciseResultScreen';
 import { ExecuteScreen, PrepareScreen } from './ExerciseScreens';
+import { IndividualIdentityBar } from './IndividualIdentityBar';
+import { useIndividualIdentity } from '../identity/useIndividualIdentity';
+import { useMira2Api } from '../mira2/context';
+import { mira2Flags } from '../mira2/env';
 import { Icon } from './Icon';
 import { SessionSummary } from './SessionSummary';
 
@@ -73,6 +77,10 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
   // Results confirmed by the server in this kiosk run, by sequence number.
   const [results, setResults] = useState<Record<number, RecordedResult>>({});
   const inFlight = useRef(false); // one request at a time
+  // MIRA 2.0 face ID: recognise this patient (only if a face is saved).
+  const mira2Api = useMira2Api();
+  const [faceIdOn] = useState(() => mira2Flags().faceId);
+  const identity = useIndividualIdentity(mira2Api, faceIdOn, session.sessionId);
 
   // Bouts (VITE_MIRA_BOUTS_ENABLED): the live screen checks and scores every
   // bout of 5 repetitions in the background; each result is saved here for the
@@ -451,6 +459,9 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
   return (
     <>
       {screen}
+      {identity.registered && (phase.kind === 'prepare' || phase.kind === 'exercise') ? (
+        <IndividualIdentityBar api={mira2Api} slot={identity.fresh ? identity.slot : null} />
+      ) : null}
       {confirm?.kind === 'skip' ? (
         <ConfirmDialog
           title="Skip this exercise?"

@@ -41,3 +41,21 @@ export function parsePending(value: unknown): NavigationRequest | null | undefin
 
 // Requests that still need the robot (shown on the dashboard).
 export const isOpenRequest = (r: NavigationRequest | null) => r !== null && (r.status === 'requested' || r.status === 'simulated_arrived');
+
+// Simulated trip shown on the dashboard after staff send MIRA (visual only:
+// nothing moves, and it is labelled SIMULATION throughout). When it ends the
+// request is marked "simulated_arrived" and the individual flow follows.
+export const SIM_TRIP_SECONDS = 12;
+export type TripStage = 'leaving' | 'on_the_way' | 'arriving' | 'arrived';
+export const TRIP_STAGE_TEXT: Record<TripStage, string> = {
+  leaving: 'Leaving the charging spot (simulated)',
+  on_the_way: 'On the way (simulated)',
+  arriving: 'Arriving (simulated)',
+  arrived: 'Arrived (simulated)',
+};
+
+export function tripProgress(elapsedMs: number, seconds = SIM_TRIP_SECONDS): { fraction: number; stage: TripStage } {
+  const fraction = Math.max(0, Math.min(1, elapsedMs / (seconds * 1000)));
+  const stage: TripStage = fraction >= 1 ? 'arrived' : fraction >= 0.75 ? 'arriving' : fraction >= 0.15 ? 'on_the_way' : 'leaving';
+  return { fraction, stage };
+}

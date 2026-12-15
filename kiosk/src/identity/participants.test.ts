@@ -12,6 +12,9 @@ import {
   parseParticipants,
   registerParticipants,
   groupSessionKey,
+  withoutStaleBodies,
+  ASSIGN_FAILURE_TEXT,
+  CAPTURE_FAILURE_TEXT,
 } from './participants.ts';
 import { canStartGroup, deriveSlotReadiness, identityText } from './readiness.ts';
 import { JOINTS } from './visibility.ts';
@@ -85,7 +88,7 @@ test('calls: register / clear / assign / capture bodies', async () => {
   };
   assert.equal(await registerParticipants(client, 'key', [{ slot: 'A', embeddings: [EMB] }, { slot: 'B', embeddings: null }]), true);
   assert.equal(await clearParticipants(client), true);
-  assert.equal(await assignSupervised(client, 'B'), true);
+  assert.deepEqual(await assignSupervised(client, 'B'), { ok: true });
   assert.deepEqual(await captureFace(client, 'B'), { ok: false, reason: 'not_tracked' });
   assert.deepEqual(posts[0], ['/v1/participants', { sessionKey: 'key', participants: [{ slot: 'A', embeddings: [EMB] }, { slot: 'B', embeddings: null }] }]);
   assert.deepEqual(posts[1], ['/v1/participants', { participants: [] }]);
@@ -139,4 +142,62 @@ test('group session key: the same after a dashboard reload, independent of order
   const a = groupSessionKey([{ sessionId: 's2' }, { sessionId: 's1' }]);
   assert.equal(a, groupSessionKey([{ sessionId: 's1' }, { sessionId: 's2' }]));
   assert.notEqual(a, groupSessionKey([{ sessionId: 's1' }, { sessionId: 's3' }]));
+});
+
+test('camera health, idle seconds and face template counts (new fields; older service tolerated)', () => {
+  const old = parseParticipants(BODY)!;
+  assert.deepEqual([old.cameraLive, old.frameAgeMs, old.cameraState, old.lowFrameRate], [null, null, null, false]);
+  assert.equal(parseParticipants({ ...BODY, lowFrameRate: true })!.lowFrameRate, true);
+  assert.equal(parseParticipants({ ...BODY, cameraState: null })!.cameraState, null);
+  assert.equal(parseParticipants({ ...BODY, lowFrameRate: 'yes' }), null);
+  assert.deepEqual([old.slots[0]!.idleSeconds, old.slots[0]!.faceTemplates], [null, 0]);
+  const now = parseParticipants({ ...BODY, cameraLive: false, frameAgeMs: 2400, cameraState: 'recovering', slots: [{ ...SLOT, idleSeconds: 12.5, faceTemplates: 2 }] })!;
+  assert.deepEqual([now.cameraLive, now.frameAgeMs, now.cameraState], [false, 2400, 'recovering']);
+  assert.deepEqual([now.slots[0]!.idleSeconds, now.slots[0]!.faceTemplates], [12.5, 2]);
+  assert.equal(parseParticipants({ ...BODY, cameraState: 'exploded' }), null);
+  assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, idleSeconds: -1 }] }), null);
+  assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, faceTemplates: 1.5 }] }), null);
+  // Stale camera: no joints, no readiness, no idle time; identity and counts kept.
+  const cleared = withoutStaleBodies(now).slots[0]!;
+  assert.deepEqual([cleared.visibility, cleared.visibleAll, cleared.readyForSeconds, cleared.idleSeconds], [null, false, 0, null]);
+  assert.deepEqual([cleared.identity, cleared.reps.E1], ['identified', 3]);
+  assert.equal(withoutStaleBodies(old), old);
+});
+
+test('capture: new reasons, attached flag, single-person request and fallback for an older service', async () => {
+  const ok = parseCapture({ ok: true, embedding: EMB, quality: { samples: 5 }, modelVersion: 'm', attached: true });
+  assert.equal(ok.ok && ok.attached, true);
+  const older = parseCapture({ ok: true, embedding: EMB, quality: { samples: 5 }, modelVersion: 'm' });
+  assert.equal(older.ok && older.attached, false);
+  for (const reason of ['inconsistent_samples', 'multiple_people'] as const) {
+    assert.deepEqual(parseCapture({ ok: false, reason }), { ok: false, reason });
+    assert.ok(CAPTURE_FAILURE_TEXT[reason].length > 10);
+  }
+  const posts: unknown[] = [];
+  const oldService: PoseClient = {
+    get: async () => ({ status: 0, body: null }),
+    post: async (_path, body) => {
+      posts.push(body);
+      return 'requireSinglePerson' in (body as object) ? { status: 400, body: { code: 'invalid_request' } } : { status: 200, body: { ok: false, reason: 'no_face' } };
+    },
+  };
+  assert.deepEqual(await captureFace(oldService, 'A', { requireSinglePerson: true }), { ok: false, reason: 'no_face' });
+  assert.deepEqual(posts, [{ slot: 'A', requireSinglePerson: true }, { slot: 'A' }]);
+  const busy: PoseClient = { get: async () => ({ status: 0, body: null }), post: async () => ({ status: 409, body: { code: 'busy' } }) };
+  assert.deepEqual(await captureFace(busy, 'A'), { ok: false, reason: 'busy' });
+});
+
+test('staff confirmation refusals: ambiguous and no_person have their own texts', async () => {
+  const refuse = (code: string): PoseClient => ({ get: async () => ({ status: 0, body: null }), post: async () => ({ status: 409, body: { code } }) });
+  assert.deepEqual(await assignSupervised(refuse('ambiguous'), 'B'), { ok: false, reason: 'ambiguous' });
+  assert.deepEqual(await assignSupervised(refuse('no_person'), 'B'), { ok: false, reason: 'no_person' });
+  assert.deepEqual(await assignSupervised(refuse('weird'), 'B'), { ok: false, reason: 'unavailable' });
+  const down: PoseClient = { get: async () => ({ status: 0, body: null }), post: async () => ({ status: 0, body: null }) };
+  assert.deepEqual(await assignSupervised(down, 'B'), { ok: false, reason: 'unavailable' });
+  assert.match(ASSIGN_FAILURE_TEXT.ambiguous, /step aside/);
+});
+
+test('face-enrollment participants: a QR-linked patient before any session (session_id null) is accepted', () => {
+  const list = parseEnrolledParticipants({ participants: [{ patient_id: P1, slot: 'A', status: 'consented', embeddings: null, session_id: null }] })!;
+  assert.deepEqual(list.map((p) => [p.patientId, p.slot, p.status]), [[P1, 'A', 'consented']]);
 });

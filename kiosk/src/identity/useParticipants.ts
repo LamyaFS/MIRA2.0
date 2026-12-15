@@ -1,10 +1,11 @@
 // Polls GET /v1/participants (about twice a second) while `enabled`.
-// `fresh` is false when the last good answer is older than 3 s.
+// `fresh` is false when the last good answer is older than 3 s. While the
+// camera itself is not live (cameraLive false), bodies are cleared.
 
 import { useEffect, useState } from 'react';
 
 import type { Mira2Api } from '../mira2/api';
-import { fetchParticipants, type ParticipantsState } from './participants';
+import { fetchParticipants, withoutStaleBodies, type ParticipantsState } from './participants';
 import { STALE_MS } from './visibility';
 
 const POLL_MS = 500;
@@ -22,7 +23,7 @@ export function useParticipants(api: Mira2Api, enabled: boolean) {
       inFlight = true;
       void fetchParticipants(api.pose)
         .then((state) => {
-          if (active && state) setData({ state, atMs: Date.now() });
+          if (active && state) setData({ state: withoutStaleBodies(state), atMs: Date.now() });
         })
         .finally(() => {
           inFlight = false;

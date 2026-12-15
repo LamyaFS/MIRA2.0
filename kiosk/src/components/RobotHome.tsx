@@ -4,8 +4,12 @@
 //   linked   -> "MIRA is ready", and Start when today's session is available.
 // It checks its state regularly, so it moves on by itself when the phone links
 // the robot or starts the session (the app then shows the running session).
+// MIRA 2.0 (face ID on): right after a patient links, if their therapist
+// recorded consent and no face is saved yet, the dedicated face enrollment
+// screen opens once (Skip always possible; "Set up face recognition" stays on
+// the ready screen).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   POLL_LINKED_MS,
@@ -14,7 +18,9 @@ import {
   secondsLeft,
   type RobotState,
 } from '../robot/robotState';
+import type { Mira2Api } from '../mira2/api';
 import { fetchRobotState, requestLinkQr, startLinkedSession } from '../services/kiosk';
+import { FaceEnrollment } from './FaceEnrollment';
 import { LinkQrView } from './LinkQrView';
 import { PairView } from './PairView';
 import { RobotIdleView } from './RobotIdleView';
@@ -28,9 +34,10 @@ interface Props {
   refreshKey: number;
   onSessionStarted: () => void; // a session is now active: show it
   onLinkedChange: (linked: boolean) => void;
+  faceEnrollmentApi?: Mira2Api | null; // MIRA 2.0 with face ID: offer enrollment to the linked patient
 }
 
-export function RobotHome({ refreshKey, onSessionStarted, onLinkedChange }: Props) {
+export function RobotHome({ refreshKey, onSessionStarted, onLinkedChange, faceEnrollmentApi = null }: Props) {
   const [state, setState] = useState<RobotState | null>(null);
   const [offline, setOffline] = useState(false);
   const [useCode, setUseCode] = useState(false);
@@ -39,6 +46,9 @@ export function RobotHome({ refreshKey, onSessionStarted, onLinkedChange }: Prop
   const [now, setNow] = useState(0);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [enrollFor, setEnrollFor] = useState<string | null>(null); // patient id with consent and no face yet
+  const [enrolling, setEnrolling] = useState(false);
+  const offered = useRef<string | null>(null); // auto-opened once per linked patient
 
   // Robot state: quickly while unlinked, a little slower while linked.
   useEffect(() => {
@@ -67,6 +77,27 @@ export function RobotHome({ refreshKey, onSessionStarted, onLinkedChange }: Prop
 
   const linked = state?.linked ?? false;
   useEffect(() => onLinkedChange(linked), [linked, onLinkedChange]);
+
+  // Linked patient with consent but no face yet? (face-enrollment participants:
+  // the robot learns only the id and status, never a name.)
+  const idle = linked && state?.session !== 'active';
+  useEffect(() => {
+    if (!faceEnrollmentApi || !idle) return;
+    let active = true;
+    void faceEnrollmentApi.enrolledParticipants().then((r) => {
+      if (!active) return;
+      const pending = r.ok ? r.value.filter((p) => p.status === 'consented') : [];
+      const id = pending.length === 1 ? pending[0]!.patientId : null;
+      setEnrollFor(id);
+      if (id && offered.current !== id) {
+        offered.current = id;
+        setEnrolling(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [faceEnrollmentApi, idle, refreshKey]);
 
   // A session started (here or on the phone): hand over to the session runner.
   const sessionActive = state?.session === 'active';
@@ -146,5 +177,30 @@ export function RobotHome({ refreshKey, onSessionStarted, onLinkedChange }: Prop
       />
     );
   }
-  return <RobotIdleView session={state.session} busy={starting} error={startError} onStart={() => void start()} />;
+  const offerFor = faceEnrollmentApi && idle ? enrollFor : null;
+  if (enrolling && offerFor && faceEnrollmentApi) {
+    return (
+      <FaceEnrollment
+        api={faceEnrollmentApi}
+        mode="individual"
+        slot="A"
+        patientId={offerFor}
+        label="You"
+        onDone={(r) => {
+          setEnrolling(false);
+          if (r.saved) setEnrollFor(null);
+        }}
+        onSkip={() => setEnrolling(false)}
+      />
+    );
+  }
+  return (
+    <RobotIdleView
+      session={state.session}
+      busy={starting}
+      error={startError}
+      onStart={() => void start()}
+      onSetUpFace={offerFor ? () => setEnrolling(true) : undefined}
+    />
+  );
 }

@@ -17,9 +17,10 @@ interface Props {
   busy: boolean;
   error: string | null;
   onStart: () => void;
+  onSetUpFace?: () => void; // MIRA 2.0: consent recorded, no face saved yet
 }
 
-export function RobotIdleView({ session, busy, error, onStart }: Props) {
+export function RobotIdleView({ session, busy, error, onStart, onSetUpFace }: Props) {
   const starting = busy || session === 'active';
   useVoiceCommands([{ id: 'start', run: onStart, enabled: !starting && session === 'available' }]);
   useAssistantContext({
@@ -55,6 +56,11 @@ export function RobotIdleView({ session, busy, error, onStart }: Props) {
           </button>
         ) : null}
         {session === 'available' ? <p className="robot-idle-hint">You can also tap Start on MIRA in the app.</p> : null}
+        {onSetUpFace && !starting ? (
+          <button className="btn btn-outline robot-face" onClick={onSetUpFace}>
+            <Icon name="scan" /> Set up face recognition
+          </button>
+        ) : null}
       </div>
     </main>
   );

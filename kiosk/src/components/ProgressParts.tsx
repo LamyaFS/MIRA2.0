@@ -83,7 +83,9 @@ export function AiScoreCard({ items, variant }: { items: readonly ScoredBout[]; 
       {summary.average === null ? (
         <p className="quality-text">
           {live
-            ? 'Say “done” after every 5 repetitions. MIRA scores each group of 5.'
+            ? scoringAvailable === true
+              ? 'Say “done” after every 5 repetitions. MIRA scores each group of 5.'
+              : 'Checking whether movement scores are available with this camera…'
             : items.length > 0
               ? 'These repetitions could not be scored.'
               : 'No AI score for this exercise yet.'}

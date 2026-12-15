@@ -213,6 +213,47 @@ button:focus-visible, input:focus-visible { outline: 0.3rem solid var(--accent);
 .action-secondary { justify-self: start; min-width: 13rem; }
 .action-primary { width: 100%; }
 .action-bar .btn-lg { min-height: clamp(56px, 5rem, 88px); font-size: clamp(17px, 1.9rem, 34px); }
+/* Face enrollment (dedicated screen) */
+.enroll { justify-content: flex-start; gap: 1.2rem; }
+.enroll-head { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+.enroll-head .icon-circle { color: var(--blue); }
+.enroll-card { width: min(100%, 64rem); display: flex; flex-direction: column; gap: 1rem; padding: 1.6rem 2rem; text-align: left; }
+.enroll-card .steps .step { font-size: 1.6rem; }
+.enroll-privacy { margin: 0; display: flex; gap: 0.6rem; align-items: flex-start; font-size: max(12px, 1.2rem); color: var(--muted); line-height: 1.4; }
+.enroll-privacy .icon { flex: none; width: 1.8rem; height: 1.8rem; color: var(--green-text); }
+.enroll-hint { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--navy-soft); }
+.enroll-progress { width: 100%; height: 1.2rem; border-radius: 999px; background: var(--sky); overflow: hidden; }
+.enroll-progress > span { display: block; height: 100%; background: var(--gradient-accent); transition: width 0.2s linear; }
+.enroll .action-bar { width: calc(100% + 6rem); margin-top: auto; }
+.robot-face { margin-top: 0.6rem; }
+.identify-howto { margin: 0.2rem auto 0; padding-left: 2.2rem; text-align: left; font-size: 1.5rem; color: var(--navy-soft); line-height: 1.45; max-width: 60rem; }
+
+/* Camera health and identity checks */
+.camera-banner {
+  position: fixed; top: 0.8rem; left: 50%; transform: translateX(-50%); z-index: 30; max-width: 92vw;
+  display: inline-flex; align-items: center; gap: 0.7rem; padding: 0.6rem 1.4rem; border-radius: 999px;
+  background: var(--sky-soft); color: var(--navy-soft); border: 2px solid var(--line-strong); font-size: 1.4rem; font-weight: 700;
+}
+.camera-banner .icon { width: 1.8rem; height: 1.8rem; }
+.group-slot-identity, .group-slot-paused { border-color: #f5b94a; }
+.group-slot-recover { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0.8rem 1rem; border-radius: 0.8rem; background: #fff7e6; border: 2px solid #f5b94a; }
+.group-slot-idle { background: var(--sky-soft); border-color: var(--line-strong); }
+.group-slot-recover-title { margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.5rem; font-weight: 800; color: #6b4300; }
+.group-slot-idle .group-slot-recover-title { color: var(--navy); }
+.group-slot-recover-title .icon { width: 1.8rem; height: 1.8rem; }
+.group-slot-recover-text { margin: 0; font-size: 1.25rem; color: var(--navy-soft); line-height: 1.35; }
+.group-slot-recover-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.group-slot-recover .btn { white-space: normal; }
+.identity-bar {
+  position: fixed; left: 50%; bottom: 7.5rem; transform: translateX(-50%); z-index: 40; width: min(92vw, 52rem);
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1rem 1.4rem; border-radius: var(--radius-sm);
+  background: #fff7e6; border: 2px solid #f5b94a; box-shadow: var(--shadow-card); text-align: center;
+}
+.identity-bar-title { margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.6rem; font-weight: 800; color: #6b4300; }
+.identity-bar-text { margin: 0; font-size: 1.3rem; color: var(--navy-soft); }
+.nav-trip { width: min(100%, 44rem); display: flex; flex-direction: column; gap: 0.7rem; align-items: center; }
+.nav-trip-stage { margin: 0; font-size: 1.8rem; font-weight: 800; color: var(--navy); }
+
 @container kiosk (width < 84rem) {
   .action-bar { grid-template-columns: auto minmax(0, 1fr); }
   .action-secondary { min-width: 0; }
@@ -962,7 +1003,7 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
    Same tokens as above (no new palette). Patient-facing text stays large;
    staff-only actions are marked with the lock icon. */
 .brand-version { color: var(--blue); }
-.mode-back { position: fixed; right: 1.6rem; bottom: 1.4rem; z-index: 5; }
+.mode-back { position: fixed; right: 1.6rem; bottom: 1.4rem; left: auto; z-index: 5; width: auto; max-width: calc(100vw - 3.2rem); }
 .mock-open { position: fixed; left: 1.2rem; bottom: 1.2rem; z-index: 50; border-style: dashed; }
 .mock-banner { margin: 0 3rem; }
 .sim-banner {
@@ -1026,6 +1067,17 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .vis-legend-visible { background: var(--green); border: 2px solid #15803d; }
 .vis-legend-hidden { background: #fff; border: 2px solid var(--danger); }
 .prep-info .vis-figure-large { height: clamp(9rem, 16vh, 14rem); }
+/* MIRA 2.0 adds the visibility card to the preparation card: at 1280x800 the
+   card's parts no longer fit, so the card itself scrolls (nothing is cut off,
+   e.g. "Listen to Instructions"), the tiles stay on one row, and the steps keep
+   a readable minimum height. */
+.prep-info { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.prep-info > :not(.prep-scroll) { flex: none; }
+.prep-info .prep-scroll { min-height: 8rem; }
+.prep-info .dose-tiles { grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+@media (max-height: 820px) {
+  .prep-info .vis-figure-large { height: clamp(7rem, 12vh, 10rem); }
+}
 .exec-vis { flex: none; }
 .vis-live-hint { margin: 0; padding: 0.6rem 1.2rem; border-radius: 0.8rem; background: #fff7e6; color: #6b4300; font-size: 1.6rem; font-weight: 700; }
 

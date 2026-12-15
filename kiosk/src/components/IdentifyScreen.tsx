@@ -4,31 +4,42 @@
 // Embeddings of the participants are fetched from face-enrollment and handed
 // to the pose service once (POST /v1/participants); the kiosk does not keep
 // them. Patients whose consent is recorded but who have no face enrolled can
-// be enrolled here (staff, admin PIN). Missing joints never disable Start.
+// set up face recognition here (dedicated FaceEnrollment screen, after staff
+// confirmed the patient; admin PIN). The new face code is active in this
+// session straight away. Missing joints never disable Start.
 
 import { useEffect, useMemo, useState } from 'react';
 
 import type { GroupMemberSession, LobbyState } from '../group/lobby';
 import {
+  ASSIGN_FAILURE_TEXT,
   assignSupervised,
-  captureFace,
   groupSessionKey,
-  CAPTURE_FAILURE_TEXT,
   registerParticipants,
   type EnrolledParticipant,
 } from '../identity/participants';
 import { canStartGroup, deriveSlotReadiness, identityText } from '../identity/readiness';
+import { useCameraIssue } from '../identity/useCameraIssue';
 import { useParticipants } from '../identity/useParticipants';
 import type { Mira2Api } from '../mira2/api';
 import type { Mira2Flags } from '../mira2/flags';
 import type { Slot } from '../mira2/poseClient';
+import { CameraBanner } from './CameraBanner';
+import { FaceEnrollment } from './FaceEnrollment';
 import { Icon } from './Icon';
 import { StaffPin } from './StaffPin';
 import { READY_TEXT } from './VisibilityCard';
 import { VisibilityFigure } from './VisibilityFigure';
 
 export const CONSENT_REMINDER =
-  'Only for patients whose therapist has recorded their consent. MIRA takes a few pictures in memory, keeps only an encrypted face code, and never stores the pictures.';
+  'Consent recorded by the therapist. MIRA keeps only an encrypted face code, never the pictures.';
+
+// What a first-time patient does on this screen, in order.
+const HOW_TO: readonly string[] = [
+  'Stand in your place, about 2–3 m from MIRA, with space between you.',
+  'Face MIRA so it can see you from head to feet.',
+  'Wait until your card says “Identified”. If it does not, staff will confirm you.',
+];
 
 type StaffAction = { kind: 'assign' | 'enroll'; slot: Slot } | { kind: 'manual' } | null;
 
@@ -51,7 +62,9 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
   const [staff, setStaff] = useState<StaffAction>(null);
   const [slotMessage, setSlotMessage] = useState<Partial<Record<Slot, string>>>({});
   const [busySlot, setBusySlot] = useState<Slot | null>(null);
+  const [enrolling, setEnrolling] = useState<Slot | null>(null);
   const participants = useParticipants(api, registered === 'ok');
+  const cameraIssue = useCameraIssue(participants.state, participants.fresh, registered === 'ok');
 
   // Embeddings (face ID on) -> pose service, slot mapping from the lobby.
   useEffect(() => {
@@ -103,35 +116,53 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
       return;
     }
     const { slot } = action;
-    setBusySlot(slot);
     setSlotMessage((m) => ({ ...m, [slot]: undefined }));
-    if (action.kind === 'assign') {
-      const ok = await assignSupervised(api.pose, slot);
-      setSlotMessage((m) => ({ ...m, [slot]: ok ? undefined : 'MIRA could not find a person to confirm. Ask the patient to stand in the middle.' }));
-    } else {
-      const member = members.find((m) => m.slot === slot);
-      const capture = await captureFace(api.pose, slot);
-      if (!capture.ok) {
-        setSlotMessage((m) => ({ ...m, [slot]: CAPTURE_FAILURE_TEXT[capture.reason] }));
-      } else if (member) {
-        const stored = await api.storeEnrollment({
-          patientId: member.patientId,
-          embedding: capture.embedding,
-          quality: capture.quality,
-          modelVersion: capture.modelVersion,
-        });
-        setSlotMessage((m) => ({ ...m, [slot]: stored.ok ? 'Face saved. MIRA will recognise this patient next time.' : stored.message }));
-        if (stored.ok) setEnrollment((list) => list.map((e) => (e.patientId === member.patientId ? { ...e, status: 'active' } : e)));
-      }
+    if (action.kind === 'enroll') {
+      setEnrolling(slot);
+      return;
     }
+    setBusySlot(slot);
+    const result = await assignSupervised(api.pose, slot);
+    setSlotMessage((m) => ({ ...m, [slot]: result.ok ? undefined : ASSIGN_FAILURE_TEXT[result.reason] }));
     setBusySlot(null);
+  }
+
+  function enrollmentFinished(slot: Slot, result: { saved: boolean; activeNow: boolean }) {
+    setEnrolling(null);
+    const member = members.find((m) => m.slot === slot);
+    if (!result.saved || !member) return;
+    setEnrollment((list) => list.map((e) => (e.patientId === member.patientId ? { ...e, status: 'active' } : e)));
+    setSlotMessage((m) => ({ ...m, [slot]: 'Face saved. MIRA recognises this patient from now on.' }));
+    // An older pose service does not attach the new face itself: hand the
+    // group's face codes over again (same session key, nothing is lost).
+    if (!result.activeNow) setAttempt((n) => n + 1);
+  }
+
+  const enrollingMember = enrolling ? members.find((m) => m.slot === enrolling) : undefined;
+  if (enrolling && enrollingMember) {
+    return (
+      <FaceEnrollment
+        api={api}
+        mode="group"
+        slot={enrolling}
+        patientId={enrollingMember.patientId}
+        label={slots.find((s) => s.member.slot === enrolling)?.label ?? `Patient ${enrolling}`}
+        onDone={(r) => enrollmentFinished(enrolling, r)}
+        onSkip={() => setEnrolling(null)}
+      />
+    );
   }
 
   return (
     <main className="screen identify">
+      <CameraBanner problem={cameraIssue} slow={participants.state?.lowFrameRate === true} />
       <header className="identify-head">
         <h1 className="display">Let MIRA see everyone</h1>
-        <p className="lead">Please step back, spread out and face MIRA so I can recognize you.</p>
+        <ol className="identify-howto">
+          {HOW_TO.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ol>
       </header>
 
       {registered === 'failed' ? (
@@ -158,7 +189,8 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
                 <Icon name={r.linked ? 'checkCircle' : 'replay'} /> {r.linked ? 'Linked' : 'Not linked'}
               </li>
               <li className={`readiness-item ${r.identity === 'identified' ? 'readiness-on' : ''}`}>
-                <Icon name={r.identity === 'identified' ? 'checkCircle' : 'user'} /> {identityText(r)}
+                <Icon name={r.identity === 'identified' ? 'checkCircle' : 'user'} />{' '}
+                {r.identity === 'unknown' && cameraIssue === null ? 'Connecting to the camera…' : identityText(r)}
               </li>
               <li className={`readiness-item ${r.ready ? 'readiness-on' : ''}`}>
                 <Icon name={r.ready ? 'checkCircle' : 'eye'} /> {r.ready ? READY_TEXT : (r.hint ?? 'Getting ready…')}
@@ -175,17 +207,11 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
                 <>
                   <p className="identify-consent">{CONSENT_REMINDER}</p>
                   <button className="btn btn-outline btn-sm" onClick={() => setStaff({ kind: 'enroll', slot: member.slot })} disabled={busySlot !== null}>
-                    {busySlot === member.slot ? (
-                      <>
-                        <span className="spinner spinner-sm" aria-hidden /> Saving face…
-                      </>
-                    ) : (
-                      <>
-                        <Icon name="lock" /> Staff: save face for next time
-                      </>
-                    )}
+                    <Icon name="scan" /> Staff: set up face recognition
                   </button>
                 </>
+              ) : r.canEnroll ? (
+                <p className="identify-consent">Face recognition can be set up once staff have confirmed this patient.</p>
               ) : null}
             </div>
           </li>
@@ -213,7 +239,7 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
             staff.kind === 'assign'
               ? `the staff confirmation for Patient ${staff.slot}`
               : staff.kind === 'enroll'
-                ? `face enrollment for Patient ${staff.slot}`
+                ? `setting up face recognition for Patient ${staff.slot}`
                 : 'manual group counting'
           }
           onConfirmed={() => void runStaff(staff)}

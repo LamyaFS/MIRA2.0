@@ -89,3 +89,71 @@ needs the real server.
 | Manual smoke test (mock, 1280×720) | home and group lobby render correctly |
 
 Not yet tested live: the pose service, the Edge Functions, a Kinect or webcam, and a real robot.
+
+## Completion work (2026-12-15)
+
+Face enrollment, identity recovery, inactivity and camera health. All pure
+rules have node tests; screens were type-checked and linted, not yet used by
+a real person (see "Needs a person / camera" below).
+
+* **Dedicated face enrollment** (`components/FaceEnrollment.tsx`,
+  `identity/enrollment.ts`). Individual: right after a patient links with the
+  QR code, if consent is recorded and no face is saved, MIRA opens the screen
+  once (Skip possible; "Set up face recognition" stays on "MIRA is ready").
+  Group: on the identification screen, after staff confirmed the patient
+  ("Staff: set up face recognition", admin PIN). Steps: instructions (alone,
+  ~1.5 m, face MIRA, light in front, no hat/mask) → live checks → capture with
+  progress → save → "Face saved — MIRA will recognise you". Wrong-person
+  protection: individual = exactly one person in view for 1.5 s before slot A
+  is bound, capture with `requireSinglePerson`; group = the slot must be
+  identified, the pose service refuses a second face in that head area. Every
+  capture refusal (`no_face`, `multiple_faces`, `low_quality`, `not_tracked`,
+  `inconsistent_samples`, `multiple_people`, `busy`) and store refusal
+  (`already_enrolled`, `no_consent`, …) has its own text. The new face is
+  active at once (`attached`; an older service gets the group's codes again).
+  No "next session" wording remains. No image is shown or kept.
+* **Face recognition in individual sessions** (`identity/useIndividualIdentity.ts`,
+  `components/IndividualIdentityBar.tsx`): only when the patient has a saved
+  face, slot A is registered with it, so only the recognised patient is
+  counted (background people never are). While not identified a calm card
+  says counting is paused and offers "Staff: confirm the patient". Without a
+  saved face nothing changes (single-person mode).
+* **Identity recovery during group exercises**: an uncertain/unidentified slot
+  shows "Identity check — counting paused" on that card only, with "Staff:
+  confirm this is <Patient X>" (`/v1/assign`, stays "supervised"; texts for
+  `ambiguous` and `no_person`). Counting resumes when the face matches again
+  or staff confirm; the others keep going. Counting never runs under an
+  uncertain identity.
+* **Group inactivity** (`group/inactivity.ts`): from the per-slot
+  `idleSeconds`: after 20 s "Still with us? Continue / Need a break / Staff
+  help"; after 45 s "Continue / Need a break / Start this set again" (the old
+  attempt is abandoned, a new one starts). A break pauses only that patient
+  (nothing during the break is counted). **Thresholds are not empirically
+  validated** (one constants file).
+* **Camera health** (`identity/cameraHealth.ts`, `components/CameraBanner.tsx`):
+  "Camera reconnecting…" while the service reopens the camera; "not
+  answering" when no data. Both only after a 4 s grace (no warnings while a
+  screen is starting: "Starting the camera…" / "Connecting to the camera…"
+  instead). `cameraLive: false` clears joints and readiness (never stale).
+  `lowFrameRate` shows a small "add light" hint.
+* **Scoring text with the laptop camera**: scoring = `/v1/health` scoring AND
+  `/v1/cameras` `capabilities.scoring` (the webcam reports the scorer loaded
+  but `capabilities.scoring: false`); "MIRA scores each group of 5" only when
+  scoring is actually available.
+* **Navigation (simulation)**: "Staff: Send MIRA (simulated)" → a 12 s
+  simulated trip with progress (every line says "simulated") → request marked
+  `simulated_arrived` → individual QR flow (enrollment offered if needed) →
+  session. Group stays Standalone only.
+* **Layout at 1280×800**: the preparation card scrolls instead of clipping
+  "Listen to Instructions"; the "Modes" button no longer runs off the screen.
+* **Rest freeze (seen once in the simulation)**: cause not found. In
+  `SessionRunner` the plan is shown again only after a failed
+  `complete_session`, "Back to Plan" on the preparation screen, or when no
+  open exercise is left while a later phase is active; a full review of the
+  rest timer inside `ExecuteScreen` was not done. Not fixed; watch it in
+  physical testing.
+
+Needs a person / camera to verify: enrollment end to end (both modes),
+automatic recognition in individual and group sessions, reconfirmation
+mid-set, inactivity thresholds, camera reconnect banner (pull the webcam),
+the simulated trip from a real "Call MIRA", and the 1280×800 screens by eye.

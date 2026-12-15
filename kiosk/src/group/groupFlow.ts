@@ -120,6 +120,16 @@ export function repeatSet(run: GroupExerciseRun, slot: Slot, nowMs: number): Gro
   });
 }
 
+// Start the CURRENT set again for this slot only (staff recovery after a long
+// inactivity or an interrupted set): repetitions go back to 0. The caller
+// abandons the old set attempt and opens a new one.
+export function restartSet(run: GroupExerciseRun, slot: Slot, nowMs: number): GroupExerciseRun {
+  return update(run, slot, (s) => {
+    if (s.phase !== 'exercising') return s;
+    return { ...s, progress: progressReducer(s.progress, { type: 'set_reset' }), setStartedAtMs: nowMs };
+  });
+}
+
 // End of a slot's rest (timer or "Skip rest"): its next set starts now.
 export function endRest(run: GroupExerciseRun, slot: Slot, nowMs: number): GroupExerciseRun {
   return update(run, slot, (s) => (s.phase === 'resting' ? { ...s, phase: 'exercising', restEndsAtMs: null, setStartedAtMs: nowMs } : s));
