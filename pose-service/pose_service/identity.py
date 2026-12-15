@@ -91,6 +91,8 @@ class IdentityManager:
         self.on_break = on_break
         self.slots: dict[str, SlotIdentity] = {}
         self._live: dict[int, TrackedPerson] = {}
+        # The camera image is mirrored (mirror check "labels_swapped" -> [camera] swap_left_right).
+        self.image_mirrored = False
         self._seen: dict[int, tuple[float, float]] = {}  # track ID -> (first, last) seen
         self._t = 0.0
         self._prev_t: float | None = None  # the previous frame's time (ID-swap rule)
@@ -209,9 +211,13 @@ class IdentityManager:
     def assign(self, slot: str, image_size: tuple[int, int]) -> str:
         """Supervised (staff confirmed): "ok" | "no_person" | "ambiguous".
 
-        The free person nearest where the slot was last seen (an uncertain slot), else
-        nearest the image centre. Refused when the second-nearest free person is not
-        clearly farther (assign_ambiguity_ratio): staff then ask the others to step aside."""
+        An uncertain slot: the free person nearest where it was last seen. A slot never
+        seen: by PLACE when the free people and the unconfirmed slots match one to one
+        (A stands on the patients' left as they face MIRA, then B, then C; the dashboard
+        says so), because two people side by side are about equally far from the image
+        centre. Otherwise the free person nearest the image centre. Refused when the
+        second candidate is not clearly farther (assign_ambiguity_ratio): staff then ask
+        the others to step aside."""
         bound = self._bound_tracks()
         s = self.slots[slot]
         if s.identity == "identified":
@@ -222,6 +228,10 @@ class IdentityManager:
         if s.identity == "uncertain" and s.last_box is not None:
             reference = _centre(s.last_box)
         else:
+            by_place = self._by_place(slot, free)
+            if by_place is not None:
+                self._bind(s, by_place, "supervised")
+                return "ok"
             reference = np.array(image_size, dtype=float) / 2
         ranked = sorted(free, key=lambda p: float(np.linalg.norm(_centre(p.box) - reference)))
         if len(ranked) > 1:
@@ -233,6 +243,18 @@ class IdentityManager:
             self._break(s, "reassigned")
         self._bind(s, ranked[0], "supervised")
         return "ok"
+
+    def _by_place(self, slot: str, free: list[TrackedPerson]) -> TrackedPerson | None:
+        """The free person standing in this slot's place, when the free people and the
+        slots still waiting for a first confirmation match one to one (no bystander, nobody
+        missing). Places run from the patients' left: in an un-mirrored camera image their
+        left is the image's right (image_mirrored flips that)."""
+        waiting = [k for k in SLOTS if k in self.slots
+                   and self.slots[k].identity != "identified" and self.slots[k].last_box is None]
+        if slot not in waiting or len(free) != len(waiting) or len(free) < 2:
+            return None
+        order = sorted(free, key=lambda p: float(_centre(p.box)[0]), reverse=not self.image_mirrored)
+        return order[waiting.index(slot)]
 
     def unassign(self, slot: str) -> None:
         self._break(self.slots[slot], "unassigned", identity="unidentified")

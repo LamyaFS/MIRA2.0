@@ -89,7 +89,10 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   identity is `identified` and its track is in view; otherwise empty frames (gaps).
   Other people are tracked by ByteTrack only; nothing about them is kept.
 * Binding: by face (YuNet + SFace, see below) or by staff (`/v1/assign`: the unassigned
-  person nearest where an uncertain slot was last seen, else nearest the image centre;
+  person nearest where an uncertain slot was last seen; a first confirmation by place
+  when free people and unconfirmed slots match one to one (A on the patients' left,
+  then B, C: two people side by side are equally far from the centre); else nearest
+  the image centre;
   refused `ambiguous` when the second-nearest is not 1.3x farther, `no_person` when
   nobody is free). Staff can reconfirm during the slot's active set; only that slot
   pauses, the others keep counting.

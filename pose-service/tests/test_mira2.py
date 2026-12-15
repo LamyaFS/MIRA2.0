@@ -68,9 +68,10 @@ def shifted(joints, dx):
 
 def two_participants(hub, t=0.0):
     """A on the left person (track 1), B on the right one (track 2), assigned by staff."""
+    hub.identity.image_mirrored = True  # first confirmation by place: A = image left (track 1)
     hub.set_participants("s1", {"A": None, "B": None})
     hub.update(obs(t, person(1, pose("E5", 0), [200, 40, 300, 400]), person(2, shifted(pose("E1", 0), 3), RIGHT_BOX)))
-    hub.assign("A")  # nearest the image centre: track 1
+    hub.assign("A")
     hub.assign("B")
 
 

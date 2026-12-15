@@ -344,6 +344,7 @@ class Enrolment(unittest.TestCase):
 class Reconfirmation(unittest.TestCase):
     def setUp(self):
         self.hub = make_hub()
+        self.hub.identity.image_mirrored = True  # first confirmation by place: A = image left (track 1)
         self.hub.set_participants("s", {"A": None, "B": None})
         self.hub.update(obs(0.0, person(1, pose("E5", 0), [200, 40, 300, 400]),
                             person(2, shifted(pose("E1", 0), 3), RIGHT_BOX)))
@@ -394,10 +395,51 @@ class Reconfirmation(unittest.TestCase):
         self.assertEqual(caught.exception.code, "no_person")
 
 
+class FirstConfirmationByPlace(unittest.TestCase):
+    """Two patients side by side are equally far from the image centre (seen live in the
+    simulation): a first staff confirmation goes by place, A on the patients' left."""
+
+    def hub_with_two(self, mirrored=False, extra=None):
+        hub = make_hub()
+        hub.identity.image_mirrored = mirrored
+        hub.set_participants("s", {"A": None, "B": None})
+        people = [person(1, pose("E5", 0), MIDDLE_LEFT), person(2, pose("E5", 0), MIDDLE_RIGHT)]
+        if extra is not None:
+            people.append(extra)
+        hub.update(obs(0.0, *people))
+        return hub
+
+    def test_patients_left_is_the_image_right(self):
+        hub = self.hub_with_two()
+        hub.assign("A")
+        self.assertEqual(hub.track_of("A"), 2, "A = patients' left = image right (un-mirrored)")
+        hub.assign("B")
+        self.assertEqual(hub.track_of("B"), 1)
+        self.assertEqual(slot(hub)["method"], "supervised")
+
+    def test_any_order_of_confirmation(self):
+        hub = self.hub_with_two()
+        hub.assign("B")
+        self.assertEqual(hub.track_of("B"), 1)
+        hub.assign("A")
+        self.assertEqual(hub.track_of("A"), 2)
+
+    def test_mirrored_image(self):
+        hub = self.hub_with_two(mirrored=True)
+        hub.assign("A")
+        self.assertEqual(hub.track_of("A"), 1)
+
+    def test_a_bystander_means_no_place_rule(self):
+        hub = self.hub_with_two(extra=person(3, pose("E5", 0), [236.0, 40.0, 276.0, 400.0]))
+        hub.assign("A")  # nearest the centre: the bystander standing in the middle, clearly nearest
+        self.assertEqual(hub.track_of("A"), 3, "falls back to the centre rule (not by place)")
+
+
 # ---------------------------------------------------------------- 6. inactivity
 class Inactivity(unittest.TestCase):
     def test_idle_seconds_per_slot(self):
         hub = make_hub()
+        hub.identity.image_mirrored = True  # first confirmation by place: A = image left (track 1)
         hub.set_participants("s", {"A": None, "B": None})
         a = lambda dy: person(1, pose("E5", 0), [200, 40, 300, 400])  # noqa: E731
         hub.update(obs(0.0, a(0), person(2, pose("E1", 0), RIGHT_BOX)))

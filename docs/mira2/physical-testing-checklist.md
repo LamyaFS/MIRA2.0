@@ -1,92 +1,97 @@
-# MIRA 2.0 — physical testing checklist (Kinect v2 on the Windows laptop)
+# MIRA 2.0 — consolidated physical testing
 
-Record every result as **Pass / Fail / Not tested**, with the date, the people
-present and any numbers measured. Nothing here counts as validated until it has
-been done with the real camera. Use only the synthetic demo accounts.
+Two sessions replace the earlier stage list. Record every row as **Pass / Fail /
+Not tested** with the date, the people present and the numbers measured. A row
+counts as physically tested only after it was done with the real camera and real
+people. Nothing here is clinical validation. Use only the local test accounts
+(`INSTALL.md` → Demo accounts).
 
-Before starting: Kinect powered and on a USB 3.0 port, Kinect SDK 2.0 installed,
-local Supabase running, pose service started with `source = kinect_v2`,
-dashboard and phone app open (see `INSTALL.md`).
+Start the stack first (`INSTALL.md` → Daily start). The laptop must be on mains
+power; light the patients from the front.
 
-## Stage 1 — Camera foundation
+## Session A — laptop camera (about 90 minutes)
 
-| # | Check | How | Result |
-|---|---|---|---|
-| 1.1 | Kinect detected | Dashboard camera card shows "Kinect v2 — RGB and depth: available" | |
-| 1.2 | Frame rate | `/v1/health` `fps` (record the value; expect about 15–30) | |
-| 1.3 | YOLO latency | `/v1/health` `inferMs` on the RTX 4070 (record) | |
-| 1.4 | Depth valid | One person 1.5–3.5 m away: all 12 joints green on the visibility figure | |
-| 1.5 | Colour–depth alignment | Raise right arm: right wrist dot reacts, not the left (mirror check `passed`) | |
-| 1.6 | Too close / too far | Stand at 0.5 m and 4.5 m: joints turn red, no crash | |
-| 1.7 | Unplug the Kinect while running | Dashboard shows camera lost; no stale counts; replug and recover (record steps needed) | |
-| 1.8 | Switch Kinect → laptop camera → Kinect before a session | Capabilities change; tracking and identities reset | |
-| 1.9 | Switch refused during an active set | Dashboard/pose service refuse (409 `set_active`) | |
+**Who:** you (staff), 2 more people (Patients B and C), a phone with Expo Go.
+**Accounts:** the seeded demo patients A / B / C (or the local Test Patient One /
+Two / Three created on 2026-12-14; not in the seed), the demo therapist.
 
-## Stage 2 — One patient
+### A1. Camera and recovery (staff only)
 
 | # | Check | Result |
 |---|---|---|
-| 2.1 | Therapist records face consent for Demo Patient 1 in the app | |
-| 2.2 | Patient links (QR); face captured at MIRA; status becomes "Enrolled" in the app | |
-| 2.3 | Identification: slot A shows Linked → Identified (face) → Ready | |
-| 2.4 | Visibility figure: "Ready! We can see you." after 2 s all green | |
-| 2.5 | Rep counting per exercise (count 10 real reps each; record counted value): E1 __ E2 __ E3 __ E4 __ E5 __ | |
-| 2.6 | Bout check after 5 reps: correct exercise gives `match` (record confidence) | |
-| 2.7 | Set verification after a correct set: "Verified" (record predicted, confidence, margin) | |
-| 2.8 | Wrong exercise on purpose (arm lifts during Squat): "wrong exercise" message, Repeat / Demonstration / Continue offered | |
-| 2.9 | Repeat set: new attempt, counter reset, same set number; therapist app shows both attempts | |
-| 2.10 | Scoring: shows "not available" (until MIRA15 is installed); no numbers anywhere | |
-| 2.11 | Session summary and therapist results match what happened | |
+| A1.1 | Pose log at start: `webcam 0 opened (… format …)`, no "stalled" line at start-up. Record format and `frames/s` | |
+| A1.2 | `/v1/participants`: `cameraLive: true`, `cameraState: "running"`; if `lowFrameRate: true`, the dashboard shows the "add light" hint, nothing alarming | |
+| A1.3 | Cover the lens with a hand for 5 s: joints clear (no stale green), then return | |
+| A1.4 | Unplug/disable the webcam for 10 s, then restore it: "Camera reconnecting…" banner, the service reopens the camera by itself (log `reopening`), no restart by hand | |
+| A1.5 | Leave the system idle 60 min, then check `frames/s` (the earlier slowdown) and record | |
 
-## Stage 3 — Background people
+### A2. Face enrollment before rehabilitation (Patient One)
 
 | # | Check | Result |
 |---|---|---|
-| 3.1 | A second (non-enrolled) person walks behind: patient counts unchanged | |
-| 3.2 | Second person does the same exercise beside the patient: only the patient's reps count | |
-| 3.3 | An enrolled patient who is NOT in the session stands in view: not identified, never counted | |
-| 3.4 | Someone walks between patient and camera: slot becomes uncertain, counting pauses, resumes after reconfirmation | |
-| 3.5 | Patient leaves and returns: not silently re-assigned; reconfirmed by face or staff | |
+| A2.1 | Therapist app: Test Patient One shows "Consent recorded – enroll at MIRA" | |
+| A2.2 | Patient app: scan the robot QR (individual link). Dashboard opens "Set up face recognition" | |
+| A2.3 | With a second person in view: capture refused ("only one person") | |
+| A2.4 | Alone, facing the camera at ~1.5 m: capture succeeds, "Face saved" | |
+| A2.5 | Therapist app refreshes to "Enrolled on <date>" (pull to refresh if needed) | |
+| A2.6 | Try enrolling again: "Face already saved — ask the therapist to re-enroll"; therapist taps Re-enroll; capture works again | |
+| A2.7 | Repeat A2.2–A2.4 for Test Patient Two and Three (needed for A4) | |
 
-## Stage 4 — Two-patient group
-
-| # | Check | Result |
-|---|---|---|
-| 4.1 | Therapist creates a 2-patient group with a shared plan; both phones list it | |
-| 4.2 | Both scan the SAME QR; lobby shows Linked 1/2 then 2/2; nobody else can join | |
-| 4.3 | Positioning message spoken; both identified; record the spacing used (metres between patients, distance to camera) | |
-| 4.4 | Different speeds: each counter independent (record counts vs. actual) | |
-| 4.5 | Early finisher rests on their own timer; the other continues | |
-| 4.6 | One patient repeats a set; the other's results unchanged | |
-| 4.7 | Crossing paths: no identity swap (record any swap) | |
-| 4.8 | Therapist app: each patient's results separate and correct | |
-
-## Stage 5 — Three-patient group
-
-Repeat Stage 4 with three patients. Additionally record:
-
-* usable floor area and spacing; whether all three fit in the Kinect's view
-  (about 70° horizontal) with whole bodies visible;
-* face recognition distance that works (metres) and lighting;
-* identity switches, missed or extra reps per patient;
-* `fps` and `inferMs` with three people;
-* dashboard readability from 2–3 m.
-
-Three-patient operation is shown as supported only if this stage passes.
-
-## Stage 6 — Full demonstration
-
-Therapist app → group assignment → shared QR → identification → positioning →
-exercise → set verification → individual results → therapist review.
-Record the time taken and every problem seen.
-
-## Laptop camera (today)
+### A3. Individual session (Patient One, E1 Arm Lift, E2 Lateral Trunk Tilt, E5 Squat, 2×5, 10 s rest)
 
 | # | Check | Result |
 |---|---|---|
-| W.1 | Laptop camera selected; capabilities say "no exercise recognition or scoring" | |
-| W.2 | Visibility figure uses keypoint confidence only (no depth) | |
-| W.3 | Rep counting E1, E2, E5 work; E3, E4 shown as unavailable | |
-| W.4 | Set completes as "unverified (no depth)"; therapist app shows "Limited session (laptop camera)" | |
-| W.5 | Frame rate, with the dashboard closed or no session running: restart the pose service with `webcam_fourcc = MJPG` in `config.ini`. The start-up log names the negotiated format and driver fps; health `fps` should rise from 7.3. If it stays near 7, repeat in good light (auto-exposure). Keep `MJPG` only if tracking and face recognition look the same. | |
-| W.6 | Attempts: complete an exercise right after its last set; skip an exercise mid-set. In Studio, `set_attempts` has no `in_progress` row for either exercise, and the skipped one's open attempt is `abandoned` / `exercise_skipped` | |
+| A3.1 | Patient identified **by face** without staff (method "face") | |
+| A3.2 | 12 joints, "Ready" after the hold time; turn away / step half out: missing joints shown, positioning warning | |
+| A3.3 | Rep counts: do exactly 10 reps of each; record counted: E1 __ E2 __ E5 __ | |
+| A3.4 | Second person walks behind (far): Patient One keeps identity and count | |
+| A3.5 | Second person steps right in front of Patient One: Patient One paused ("Identity check"); after they leave, re-identified by face (or staff confirm) and counting resumes | |
+| A3.6 | No scoring text anywhere ("MIRA scores each group of 5" must not appear); set ends "unverified (no depth)" | |
+| A3.7 | Watch each rest timer to the end (earlier one-time freeze) | |
+| A3.8 | Therapist app shows the session, "Limited session (laptop camera)", reps per set | |
+
+### A4. Groups (Patients One + Two, then One + Two + Three)
+
+| # | Check | Result |
+|---|---|---|
+| A4.1 | Therapist app creates the group (form) without error; patients' apps list it | |
+| A4.2 | All scan the same QR; lobby counts correct; an outsider cannot join | |
+| A4.3 | Enrolled patients identified by face automatically (no staff button) | |
+| A4.4 | Different speeds: each counter independent (record counts vs actual) | |
+| A4.5 | A non-participant walks through the back: nobody's exercise interrupted | |
+| A4.6 | Two patients swap places: no identity swap (record); any uncertain slot is re-identified by face or staff confirm; only that patient pauses | |
+| A4.7 | Staff confirm while two people are equally close: refused "ask the other people to step aside" | |
+| A4.8 | One patient stands still 20 s mid-set: "Still with us?" for that patient only; after 45 s recovery options | |
+| A4.9 | One patient repeats a set; the other's results unchanged | |
+| A4.10 | Therapist app: each patient's results separate and correct | |
+| A4.11 | Three patients: record floor spacing, whether all fit in view with whole bodies, face-recognition distance, `frames/s` | |
+
+### A5. Phone app and navigation
+
+| # | Check | Result |
+|---|---|---|
+| A5.1 | Therapist and patient login on the phone; history and results screens open | |
+| A5.2 | Patient "Call MIRA" in Navigation mode: dashboard shows the **simulated** trip, then the link/identification flow | |
+| A5.3 | Withdraw face consent (patient app): status "Withdrawn"; next session the patient is not recognised by face | |
+
+## Session B — Kinect v2 (about 90 minutes; needs the Kinect on USB 3.0)
+
+Switch the camera card to Kinect (no session running).
+
+| # | Check | Result |
+|---|---|---|
+| B1 | Kinect "available"; record `frames/s` and `inferMs` | |
+| B2 | Mirror check (raise RIGHT arm): record `passed` / `labels_swapped`. If swapped, set `[camera] swap_left_right = true` (this now also reaches MIRA15) and restart | |
+| B3 | One person 1.5–3.5 m: 12 joints green with valid depth; 0.5 m and 4.5 m turn red | |
+| B4 | Rep counting, all five exercises, 10 real reps each: E1 __ E2 __ E3 __ E4 __ E5 __ | |
+| B5 | Exercise recognition: each exercise performed correctly → bout check `match` (record confidence per exercise) | |
+| B6 | Wrong exercise on purpose (arm lifts during Squat): "wrong exercise", Repeat / Demonstration / Continue without score; no accepted score | |
+| B7 | MIRA15: each correct bout of 5 gives a TS 0–50 (record values and spread); a bout with joints out of view gives "not scored", never 0 | |
+| B8 | Set verification after a correct set: "Verified" (record predicted, confidence, margin) | |
+| B9 | Repeat a set: new attempt, earlier attempt and scores unchanged; therapist app shows both | |
+| B10 | Two-patient group on the Kinect: separate scores, nothing on the shared screen | |
+| B11 | Unplug the Kinect for 10 s: reconnect banner, automatic reopen, active sets interrupted, no stale counts | |
+| B12 | Session summary and therapist app match what happened | |
+
+Record the recognition confidences and MIRA15 values from B5–B8: they are the
+first evidence for the provisional thresholds (`docs/mira2/model-audit.md`).

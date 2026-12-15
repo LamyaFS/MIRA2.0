@@ -134,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
                                      config.min_joint_fraction),
                         Predictor(model, config.window_seconds, config.flip_x), latest, mirror)
     identity = IdentityManager(config.faces.match_threshold, config.faces.match_margin, settings=config.identity)
+    identity.image_mirrored = config.camera.swap_left_right
     hub = SlotHub(make_context, identity, legacy, activity, config.flip_x,
                   idle_motion_fraction=config.idle_motion_fraction)
     face_engine = load_faces(config.faces)

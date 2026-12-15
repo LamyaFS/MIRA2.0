@@ -36,7 +36,7 @@ export const CONSENT_REMINDER =
 
 // What a first-time patient does on this screen, in order.
 const HOW_TO: readonly string[] = [
-  'Stand in your place, about 2–3 m from MIRA, with space between you.',
+  'Stand in the same order as the cards: A on the left, then B, then C — about 2–3 m from MIRA, with space between you.',
   'Face MIRA so it can see you from head to feet.',
   'Wait until your card says “Identified”. If it does not, staff will confirm you.',
 ];

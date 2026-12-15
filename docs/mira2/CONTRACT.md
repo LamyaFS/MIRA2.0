@@ -121,8 +121,10 @@ Only booleans and counts leave the service: no coordinates, depth, images or
 embeddings.
 
 `POST /v1/assign {"slot":"A","method":"supervised"}` — staff-confirmed: assigns
-the unassigned person nearest where an `uncertain` slot was last seen, else
-nearest the image centre. Refused with `409 {"code":"ambiguous"}` when the
+the unassigned person nearest where an `uncertain` slot was last seen; for a slot's
+first confirmation, by place when the free people and the unconfirmed slots match one
+to one (A on the patients' left as they face MIRA, then B, C; `image_mirrored` from
+`[camera] swap_left_right`); else nearest the image centre. Refused with `409 {"code":"ambiguous"}` when the
 second-nearest unassigned person is not at least `[identity]
 assign_ambiguity_ratio` (1.3) times as far (staff ask the others to step aside),
 `409 {"code":"no_person"}` when nobody unassigned is in view. Allowed while the
