@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refusing to start: {error}", file=sys.stderr)
         return 2
     mira15, scoring_reason = load_mira15(config.mira15)
+    if mira15 is not None:
+        # The mirror check's correction must reach MIRA15's own lift too (docs/mira2/model-audit.md).
+        mira15.set_image_mirrored(config.camera.swap_left_right)
     if predictors:
         scoring_reason = None
     print(f"model OK (sha256 {model.sha256[:12]}...)")

@@ -65,12 +65,21 @@ class BoutWithMira15(unittest.TestCase):
         self.assertGreater(fake.calls[0][1], 100)
         self.assertTrue(analyzer.scoring)
 
-    def test_low_confidence_and_clamp(self):
-        analyzer, a, b = self.analyzer(FakeMira15({"ok": True, "score": 57.0, "spread": None, "valid": False}))
+    def test_clamp(self):
+        analyzer, a, b = self.analyzer(FakeMira15({"ok": True, "score": 57.0, "spread": None, "valid": True}))
         out = analyzer.bout("E5", a, b)
         self.assertEqual(out["ts"], 50.0)
         self.assertIsNone(out["spread"])
-        self.assertTrue(out["lowConfidence"])
+        self.assertFalse(out["lowConfidence"])
+
+    def test_invalid_release_result_is_not_scored(self):
+        # The release: valid False -> "do not trust / display the score" (model audit).
+        analyzer, a, b = self.analyzer(FakeMira15({"ok": True, "score": 38.0, "spread": 2.0, "valid": False}))
+        with self.assertLogs("mira.pose.scoring", "INFO"):
+            out = analyzer.bout("E5", a, b)
+        self.assertFalse(out["scored"])
+        self.assertEqual(out["reason"], "not_visible")
+        self.assertNotIn("ts", out)
 
     def test_partly_visible_body_still_goes_to_mira15(self):
         from dataclasses import replace

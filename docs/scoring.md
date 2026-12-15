@@ -70,7 +70,7 @@ Sara's ensemble (branch `mira-voice-scoring`, merged into `feat/presentation-voi
 | Pinning | `[mira15] checkpoint_sha256sums`: the `sha256sum` line of every `ex*/best.pt` (path absolute under `root`, or relative to it). Checked **before** any checkpoint is loaded; a missing list, or a missing, extra or changed checkpoint, refuses to start. The SHA-256 of all checkpoints together (in `run_dirs` order) is saved with each bout as `model_sha256`. |
 | Input | YOLO COCO-17 keypoints lifted to 3D with the Kinect depth (`rehab15.depth`), 15 joints, colour image |
 | Output | **TS 0–50 only** (no PO/CF), clamped and rounded to 0.1; the spread between the 3 models; `valid` |
-| Low confidence | The release's `valid` is false, **or** the bout was `not_visible` for the KIMORE rules (a joint seen in under 80% of frames). Such a bout is still scored by MIRA15, but **without the exercise check**. |
+| Not trusted (MIRA2, 2026-12-15) | The release's `valid` is false (a joint observed in under 50% of the frames, or depth rejected). The release says such a score must not be trusted or displayed, so the bout is **not scored** (`not_visible`), never shown as a number. (Before: shown as "low confidence".) |
 | Not scored | The release gives no score (`not_visible`), it fails (`unavailable`), `too_short`, `too_long`, `two_people`, or `different_exercise` |
 | Local file | Each result is appended to `[mira15] results_file` (`mira15_scores.jsonl`): time, exercise, score, spread, validity, frame count. No names or ids. |
 

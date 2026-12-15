@@ -112,6 +112,24 @@ class Mira15Scorer:
         self.digest = digest if digest is not None else checkpoint_digest(root, settings.run_dirs)
         log.info("MIRA15 scorer loaded (%d models)", len(settings.run_dirs))
 
+    @property
+    def image_mirrored(self) -> bool:
+        return bool(getattr(self._camera, "mirrored", False))
+
+    def set_image_mirrored(self, mirrored: bool) -> None:
+        """Tell the release's lift that the camera image is horizontally mirrored.
+
+        The release expects an un-mirrored colour image (configs/mira_kinect_v2.yaml
+        `mirrored: false`; the Jetson un-mirrors it before YOLO, `[camera] unmirror`).
+        With a mirrored image YOLO labels sides by appearance, so the mirror check reports
+        "labels_swapped" and the service sets `[camera] swap_left_right`. That flag only
+        reaches the activity model's joints (tracking.py); MIRA15 lifts the RAW keypoints,
+        so it must be told separately: rehab15.depth.lift_frame then un-mirrors X and swaps
+        the left/right labels back. `[service] flip_x` is NOT passed on: it corrects the
+        activity model's own back-projection (X right), while the release's lift already
+        produces Kinect X (sensor's left) from an un-mirrored image."""
+        self._camera.mirrored = bool(mirrored)
+
     def lift(self, xy17: np.ndarray, conf17: np.ndarray, depth_mm: np.ndarray, k) -> Lifted:
         self._camera.fx, self._camera.fy, self._camera.cx, self._camera.cy = k.fx, k.fy, k.cx, k.cy
         px, ok = self._select(np.asarray(xy17, float), np.asarray(conf17, float), self._conf_threshold)

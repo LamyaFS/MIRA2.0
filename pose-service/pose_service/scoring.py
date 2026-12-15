@@ -9,6 +9,11 @@ GET /v1/bout/<E>/<from>/<to>; this module then
    exercise at >= 0.9 means "different exercise", and the bout is not scored,
 3. otherwise scores it with that exercise's scoring model.
 
+MIRA15 (the active scorer): a result the release marks invalid (`valid: false`) is
+"not_visible", never a number. A bout below the KIMORE 80 % joint rule (step 1) that
+MIRA15 still accepts as valid is scored with lowConfidence and without the exercise
+check; the set verification (verification.py) still decides whether it is accepted.
+
 GET /v1/check/<E>/<from>/<to> runs only steps 1-2 (the kiosk's stall check:
 12 s of movement without a counted repetition).
 
@@ -236,13 +241,17 @@ class BoutAnalyzer:
             log.exception("MIRA15 scoring failed")
             return {"scored": False, "reason": "unavailable"}
         score = result.get("score")
-        if not result.get("ok") or score is None:
-            log.info("MIRA15 gave no score: %s", {k: result.get(k) for k in ("error", "warnings", "n_frames", "valid")})
+        # The release's contract (inference/scorer.py ScoreResult.valid): "False -> do not trust /
+        # display the score" (a joint observed in < 50 % of the frames, or depth rejected). Such a
+        # bout is unavailable, like a bout with no score: never a number, never 0.
+        if not result.get("ok") or score is None or not result.get("valid"):
+            log.info("MIRA15 gave no usable score: %s",
+                     {k: result.get(k) for k in ("error", "warnings", "n_frames", "valid")})
             return {"scored": False, "reason": "not_visible"}
         spread = result.get("spread")
         return {"scored": True, "po": None, "cf": None, "ts": round(min(max(float(score), 0.0), 50.0), 1),
                 "spread": None if spread is None else round(float(spread), 1),
-                "lowConfidence": not bool(result.get("valid")),
+                "lowConfidence": False,
                 "modelSha256": self.mira15.digest}
 
 
