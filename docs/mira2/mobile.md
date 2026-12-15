@@ -14,7 +14,7 @@ against a running backend.
 
 | Where | What |
 |---|---|
-| Patient detail → **Facial Recognition** (`FaceEnrollmentCard`) | Plain explanation (optional; the face is captured at MIRA, not on the phone; no photos on the phone; QR stays the sign-in; supervised identification is the fallback). Status: Not enrolled / Consent recorded — capture at MIRA / Enrolled / Withdrawn. **Record consent** and **Withdraw and delete face data**, each behind a confirmation (`face-enrollment` `status` / `consent` / `withdraw`). |
+| Patient detail → **Facial Recognition** (`FaceEnrollmentCard`) | Plain explanation (optional; the face is captured at MIRA, not on the phone; no photos on the phone; QR stays the sign-in; supervised identification is the fallback). Status: Not consented / Consent recorded – enroll at MIRA / Enrolled on <date> / Withdrawn. **Record consent**, **Re-enroll face** (deletes the template so MIRA captures again; consent kept) and **Withdraw and delete face data**, each behind a confirmation (`face-enrollment` `status` / `consent` / `reenroll` / `withdraw`). The status refreshes when the screen regains focus and with pull-to-refresh (the face is enrolled at MIRA while the app is elsewhere). |
 | Add Patient → success | A note on how to record face consent later (`create-patient` returns no patient id). |
 | New **Groups** tab (`app/therapist/(tabs)/groups.tsx`) | The therapist's group sessions (Upcoming / Past / All), status and counts (`group-session list`). |
 | Groups → **New group session** (`groups/new.tsx`) | Name; date (Today / Tomorrow / YYYY-MM-DD); 2–3 of the therapist's active patients; a shared plan built with `GroupExerciseEditor` (the prescription editor's presets, limits and "multiples of 5" tip, validated with `validatePrescription`), plus order (move up/down) and remove (`group-session create`). |
@@ -28,7 +28,7 @@ against a running backend.
 | Home → **Group sessions** (`group-sessions.tsx`) | Own group sessions for today and later (`list_mine`): name, date, status, exercises and dose. Never other members' names or results. **Join at MIRA** (today, scheduled or open, not absent) and **View my results** (own session). |
 | QR scanner (`link-robot.tsx`, existing) | Still handles `MIRA-PAIR:1:<token>` (robot link) unchanged. Now also `MIRA-LOBBY:<token>`: `robot-lobby preview` → one clearly named button per option (own session, or a specific group; the group the patient came from is listed first; nothing is chosen automatically) → `join` → "You're connected …". |
 | Home → **Call MIRA** (`call-mira.tsx`) | Banner "Demonstration: MIRA's movement is simulated". Pick or type a location → `navigation-request call`; status, **Refresh status** (own `navigation_requests` row via RLS), **Cancel call**. |
-| Profile → **Facial Recognition** (`face-id.tsx`) | Own status and **Withdraw and delete face data** (`face-enrollment` patient actions). Consent is recorded by the therapist. |
+| Profile → **Facial Recognition** (`face-id.tsx`) | Own status (with the enrollment date) and **Withdraw and delete face data** (`face-enrollment` patient actions); refreshes on focus and pull-to-refresh. Consent is recorded by the therapist. |
 | Session detail (existing) | Own set attempts (`MyAttempts`), accepted bouts only, plain words. |
 
 ### Results rules (both apps)

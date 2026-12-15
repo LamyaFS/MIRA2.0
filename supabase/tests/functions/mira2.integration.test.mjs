@@ -75,6 +75,7 @@ after(() => {
     delete from public.bout_scores where session_exercise_id in (select id from public.session_exercises where rehab_session_id in (select id from s));
     delete from public.set_attempts where session_exercise_id in (select id from public.session_exercises where rehab_session_id in (select id from s));
     delete from public.navigation_requests where patient_id in (select id from p);
+    delete from public.patient_face_enrollment_events where patient_id in (select id from p);
     delete from public.patient_face_enrollments where patient_id in (select id from p);
     delete from public.robot_lobbies where device_id in (select id from d);
     delete from public.group_session_members where patient_id in (select id from p);
@@ -218,8 +219,31 @@ test("navigation-request: call, pending, simulated arrival, complete", async () 
   assert.equal((await fn("navigation-request", "C", { action: "call", location_label: "Room 3" })).body.code, "not_linked");
 });
 
+test("face-enrollment: no overwrite, therapist re-enroll, robot status, fresh template served at once", async () => {
+  const again = await fn("face-enrollment", "kiosk", { action: "store", patient_id: state.patientA, embedding: unit(7),
+    model_version: "opencv-sface-2021dec" });
+  assert.equal(again.body.code, "already_enrolled");
+  assert.equal((await fn("face-enrollment", "kiosk", { action: "status", patient_id: state.patientA })).body.status, "active");
+  assert.equal((await fn("face-enrollment", "kiosk", { action: "status" })).body.code, "invalid_request");
+  assert.equal((await fn("face-enrollment", "A", { action: "reenroll", patient_id: state.patientA })).body.code, "not_therapist");
+  const re = await fn("face-enrollment", "therapist", { action: "reenroll", patient_id: state.patientA });
+  assert.equal(re.status, 200, JSON.stringify(re.body));
+  assert.equal(re.body.status, "consented");
+  assert.equal((await fn("face-enrollment", "kiosk", { action: "status", patient_id: state.patientA })).body.status, "consented");
+  state.embedding2 = unit(8);
+  const stored = await fn("face-enrollment", "kiosk", { action: "store", patient_id: state.patientA, embedding: state.embedding2,
+    quality: { samples: 6 }, model_version: "opencv-sface-2021dec" });
+  assert.equal(stored.body.status, "active", JSON.stringify(stored.body));
+  assert.ok(typeof stored.body.enrolled_at === "string");
+  const parts = await fn("face-enrollment", "kiosk", { action: "participants" });
+  const a = parts.body.participants.find((p) => p.patient_id === state.patientA);
+  a.embeddings[0].forEach((x, i) => assert.ok(Math.abs(x - state.embedding2[i]) < 1e-6));
+  assert.equal(sql(`select string_agg(event, ',' order by created_at) from public.patient_face_enrollment_events where patient_id = '${state.patientA}'`),
+    "consent,store,reenroll,store");
+});
+
 test("function logs contain no lobby token and no embedding values", () => {
   const logs = execFileSync("docker", ["logs", "supabase_edge_runtime_MIRA2"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   assert.ok(!logs.includes(state.qr.slice("MIRA-LOBBY:".length)), "token not in logs");
-  for (const x of state.embedding.slice(0, 5)) assert.ok(!logs.includes(String(x)), "embedding value not in logs");
+  for (const x of [...state.embedding.slice(0, 5), ...(state.embedding2 ?? []).slice(0, 5)]) assert.ok(!logs.includes(String(x)), "embedding value not in logs");
 });

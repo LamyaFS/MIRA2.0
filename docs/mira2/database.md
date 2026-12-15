@@ -12,6 +12,8 @@ deployed to the hosted project.
 | `20261213120000_mira2_set_attempts.sql` | `set_attempts`; `bout_scores.set_attempt_id` + `status` (provisional/accepted/rejected); new 15-arg `kiosk_record_bout_score` (14-arg kept as wrapper); `start_set_attempt`, `finalize_set_attempt` |
 | `20261213130000_mira2_face_enrollment.sql` | `patient_face_enrollments` (AES-GCM ciphertext + IV only; no table grants to anyone); `face_enrollment_consent/status/withdraw/store/participants` |
 | `20261213140000_mira2_navigation_requests.sql` | `navigation_requests` (simulated); `navigation_call/cancel/pending/update` |
+| `20261213150000_mira2_exercise_attempts_final.sql` | an exercise completes only with every set attempt finalized; skip abandons open attempts |
+| `20261215100000_mira2_face_enrollment_lifecycle.sql` | enrollment **before rehabilitation**: the patient QR-linked to a robot is its participant (slot A) while no lobby/group is live; `store` refuses `already_enrolled`; therapist `face_enrollment_reenroll` (active → consented, template wiped, consent kept); robot `status` for its participants; append-only `patient_face_enrollment_events` audit trail |
 
 All RPCs are `security definer`, `search_path = ''`, `service_role` only, take the
 verified caller's profile id from the Edge Function, and refuse with
@@ -104,8 +106,9 @@ All replies are the SQL body unchanged plus `correlation_id`. Refusals: HTTP 400
 * Patient `my_lobby` → `{ok, lobby: null | {slot, session_id, group_session_id, group_name, lobby_status, expected_count, linked_count}}`.
 
 **face-enrollment**
-* Therapist `consent|status|withdraw {patient_id}`, patient `status|withdraw` → `{ok, status: none|consented|active|withdrawn, consented_at, enrolled_at, model_version, withdrawn_at}`.
-* Robot `store {patient_id, embedding[128], quality?, model_version}` → `{ok, status: "active", model_version}` (`not_participant, no_consent`).
+* Therapist `consent|status|reenroll|withdraw {patient_id}`, patient `status|withdraw` → `{ok, status: none|consented|active|withdrawn, consented_at, enrolled_at, model_version, withdrawn_at}` (`reenroll`: `no_consent`; `already:true` when nothing to wipe).
+* Robot `store {patient_id, embedding[128], quality?, model_version}` → `{ok, status: "active", consented_at, enrolled_at, model_version, withdrawn_at}` (`not_participant, no_consent, already_enrolled`).
+* Robot `status {patient_id}` → same status body (`not_participant, invalid_request`).
 * Robot `participants` → `{ok, participants[{slot, patient_id, session_id, status, enrolled, model_version, embeddings: [[128]] | null}]}` (embeddings only for `active`).
 
 **navigation-request** (request = `{id, location_label, status: requested|simulated_arrived|cancelled|completed, simulated, requested_at, arrived_at, completed_at, cancelled_at, created_at}`)
@@ -122,7 +125,11 @@ All replies are the SQL body unchanged plus `correlation_id`. Refusals: HTTP 400
 * Lobby token: 32 random bytes, only in the QR; DB stores `HMAC-SHA256(MIRA_PAIRING_CODE_SECRET, "lobby:" + token)`. Never logged.
 * Face embeddings: AES-256-GCM in the Edge Function (`FACE_EMBEDDING_KEY`, 64 hex), AAD
   `mira-face:v1:<patient_id>:<model_version>`; DB holds 528-byte ciphertext + 12-byte IV only, table
-  has no grants at all; decrypted only for the robot's current participants; withdraw wipes the ciphertext.
+  has no grants at all; decrypted only for the robot's current participants; withdraw and re-enroll wipe the ciphertext.
+* A robot-linked patient's template is served to that robot (only) while no lobby or group is live there, so the
+  patient can enroll before rehabilitation and is recognised in linked individual sessions.
+* Face audit trail (`patient_face_enrollment_events`): who consented, stored (which robot), authorized re-enrollment or
+  withdrew, and when; append-only, no biometric data, no client access.
 * Robot sees slots and `"Patient X"` labels, never names; patients never see other members' names.
 * Rejected/provisional bouts are invisible to patients/therapists (RLS `status = 'accepted'`).
 
@@ -156,6 +163,11 @@ Password for all: `Mira2-Local-Demo!` (local only; never use on the hosted proje
 Seeded: E1 + E3 prescriptions for each patient; today's groups "Morning pair" (A, B) and
 "Afternoon trio" (A, B, C). No robot-link row (link a patient through the existing QR flow to try
 navigation). `db reset` removes the seed; re-run `node scripts/seed-mira2-local.mts`.
+
+## Test results (local, 2026-12-15)
+
+pgTAP 16 files, 711 tests, PASS (+35 `mira2_face_lifecycle.test.sql`); Node unit tests 57 pass; integration 34 pass
+(+1 re-enroll / robot status / fresh template).
 
 ## Test results (local, 2026-12-13)
 

@@ -7,7 +7,8 @@ import { validateEmbedding } from "../_shared/faceCrypto.ts";
 
 export const ACTION_KEYS = {
   consent: ["patient_id"],                                    // therapist
-  status: ["patient_id"],                                     // therapist (patient_id) or patient (own)
+  reenroll: ["patient_id"],                                   // therapist: authorize a new capture
+  status: ["patient_id"],                                     // therapist / robot (patient_id) or patient (own)
   withdraw: ["patient_id"],                                   // therapist (patient_id) or patient (own)
   store: ["patient_id", "embedding", "quality", "model_version"], // robot
   participants: [],                                           // robot
@@ -17,7 +18,7 @@ export const ALLOWED_KEYS = allKeys(ACTION_KEYS);
 export const MODEL_VERSION_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export type FaceRequest =
-  | { action: "consent"; patientId: string }
+  | { action: "consent" | "reenroll"; patientId: string }
   | { action: "status" | "withdraw"; patientId: string | null }
   | { action: "store"; patientId: string; embedding: Float32Array; quality: Record<string, unknown> | null; modelVersion: string }
   | { action: "participants" };
@@ -40,7 +41,7 @@ export function validateFaceRequest(body: Record<string, unknown>): Accepted<Fac
   const bad: Refusal = { ok: false, code: "invalid_request" };
 
   if (action === "participants") return { ok: true, request: { action } };
-  if (action === "consent") return isUuid(body.patient_id) ? { ok: true, request: { action, patientId: body.patient_id } } : bad;
+  if (action === "consent" || action === "reenroll") return isUuid(body.patient_id) ? { ok: true, request: { action, patientId: body.patient_id } } : bad;
   if (action === "status" || action === "withdraw") {
     if (body.patient_id === undefined || body.patient_id === null) return { ok: true, request: { action, patientId: null } };
     return isUuid(body.patient_id) ? { ok: true, request: { action, patientId: body.patient_id } } : bad;

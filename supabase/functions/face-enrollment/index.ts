@@ -1,8 +1,11 @@
 // MIRA2 Edge Function: face-enrollment (docs/mira2/CONTRACT.md section 4).
 //
 // Therapist: { action: "consent", patient_id } | { action: "status", patient_id } | { action: "withdraw", patient_id }
+//            { action: "reenroll", patient_id }   (authorize a new capture: wipes the template, keeps consent)
 // Patient:   { action: "status" } | { action: "withdraw" }                (own)
 // Robot:     { action: "store", patient_id, embedding: [128 floats], quality?, model_version }
+//              (refused with already_enrolled unless the patient has no template; see reenroll)
+//            { action: "status", patient_id }     (its current participants only)
 //            { action: "participants" } -> { participants: [{ slot, patient_id, session_id, status, enrolled,
 //                                                             model_version, embeddings: [[128]] | null }] }
 // Embeddings are encrypted here with AES-256-GCM (FACE_EMBEDDING_KEY, 64 hex);
@@ -29,6 +32,8 @@ serve("face_enrollment", ALLOWED_KEYS, async (ctx, body) => {
       return reply(await ctx.rpc("face_enrollment_status", { ...caller, p_patient_id: r.patientId }), ctx.correlationId);
     case "withdraw":
       return reply(await ctx.rpc("face_enrollment_withdraw", { ...caller, p_patient_id: r.patientId }), ctx.correlationId);
+    case "reenroll":
+      return reply(await ctx.rpc("face_enrollment_reenroll", { ...caller, p_patient_id: r.patientId }), ctx.correlationId);
   }
 
   const key = parseFaceKey(Deno.env.get("FACE_EMBEDDING_KEY"));

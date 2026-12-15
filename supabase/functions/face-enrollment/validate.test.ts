@@ -40,3 +40,10 @@ test("store: quality and model version", () => {
   assert.equal(code(store({ patient_id: "x" })), "invalid_request");
   assert.equal(code(store({ ciphertext: "AAAA" })), "invalid_request");
 });
+
+test("reenroll: therapist names the patient", () => {
+  assert.deepEqual(validateFaceRequest({ action: "reenroll", patient_id: P }), { ok: true, request: { action: "reenroll", patientId: P } });
+  assert.equal(code({ action: "reenroll" }), "invalid_request");
+  assert.equal(code({ action: "reenroll", patient_id: "x" }), "invalid_request");
+  assert.equal(code({ action: "reenroll", patient_id: P, embedding: unit() }), "invalid_request");
+});

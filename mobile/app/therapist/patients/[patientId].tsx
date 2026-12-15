@@ -25,6 +25,7 @@ import { ResourceState } from '@/components/ui/ResourceState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StatRow, StatTile } from '@/components/ui/StatTile';
 import { CONDITION_LABELS } from '@/constants/labels';
+import { useFaceEnrollment } from '@/hooks/groupSessions';
 import { useTherapistNotes, useTherapistPatient } from '@/hooks/therapist';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { formatScore } from '@/lib/format';
@@ -39,6 +40,7 @@ export default function TherapistPatientDetailScreen() {
   const { patientId } = useLocalSearchParams<{ patientId: string }>();
   const detail = useTherapistPatient(patientId);
   const notes = useTherapistNotes(patientId);
+  const face = useFaceEnrollment(patientId);
   const [showPast, setShowPast] = useState(false);
 
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
@@ -46,7 +48,8 @@ export default function TherapistPatientDetailScreen() {
   const removeInFlight = useRef(false); // guards against double submission
 
   // Refresh when returning from the note / prescription editors.
-  useRefreshOnFocus(detail.refresh, notes.refresh);
+  // (and the face status, which changes when the patient enrolls at MIRA).
+  useRefreshOnFocus(detail.refresh, notes.refresh, face.refresh);
   const { refresh: refreshDetail } = detail;
   const deactivateInFlight = useRef(false); // one deactivation at a time
 
@@ -115,10 +118,11 @@ Their previous rehabilitation history will be preserved.`,
   return (
     <ScreenContainer
       edges={['bottom']}
-      refreshing={detail.refreshing || notes.refreshing}
+      refreshing={detail.refreshing || notes.refreshing || face.refreshing}
       onRefresh={() => {
         void detail.refresh();
         void notes.refresh();
+        void face.refresh();
       }}
     >
       <ResourceState {...detail} onRetry={detail.reload}>
@@ -248,7 +252,7 @@ Their previous rehabilitation history will be preserved.`,
               </ResourceState>
 
               <SectionHeader title="Facial Recognition" />
-              <FaceEnrollmentCard patientId={patient.id} />
+              <FaceEnrollmentCard patientId={patient.id} enrollment={face} />
 
               <SectionHeader title="Manage Patient" />
               <InfoNote message="Removing ends your care relationship with this patient and deactivates your prescriptions. Their account and rehabilitation history are kept." />
