@@ -2,6 +2,47 @@
 
 Resume point for development. Keep it short and current.
 
+## Completion cycle (2026-12-15) — current state
+
+Request: "MIRA 2.0 — Final Completion and Validation" plus LLM/voice support.
+Five parallel streams (pose, model audit, database+mobile, dashboard, voice),
+integrated and committed locally: da90122, c17ea5d, 93872e1, 11d2f6e, ac3bd42,
+e2fbddd, 523f4aa, a0b3bff. Physical plan: `docs/mira2/physical-testing-checklist.md`
+(Session A laptop camera, Session B Kinect).
+
+Levels used below: **implemented** (code + automated tests), **simulated** (passed
+the development simulation, synthetic people), **physical** (done with the real
+camera and people), **clinical** (never claimed).
+
+| Area | Level | Notes |
+|---|---|---|
+| Face enrollment before rehab (QR-linked patient, group per patient), re-enroll, withdraw, audit | implemented | dedicated dashboard screen; DB refuses overwrite (`already_enrolled`) |
+| Face recognition, immediate templates, auto re-identification | implemented | YuNet+SFace loaded live; no real face stored yet |
+| Background person rule (overlap / ID swap only), bystander never assigned, face overrides place | implemented, simulated | first staff confirmation by place (A on the patients' left) |
+| Staff reconfirm during a set, per-patient pause | implemented, simulated | |
+| Group inactivity (20 s / 45 s, provisional) | implemented | |
+| Camera watchdog, stale-frame protection, low-fps report | implemented; start-up false stall fixed live | webcam ignores MJPG on this laptop (stays YUY2); 7–30 fps depending on light |
+| 12-joint ST-GCN | audited | KIMORE Testing via MIRA2 code: 72/74 (original confusion matrix reproduced); MIRA YOLO+depth accuracy unmeasured |
+| MIRA15 | audited | per-exercise = joint weights; in-sample MAE 1.90/50 (wiring check, not accuracy); valid=false → not scored; mirror flag reaches MIRA15 |
+| Set verification | implemented | thresholds documented, none validated on MIRA sets |
+| Voice + LLM (original stack: Vosk, whisper.cpp small.en, llama.cpp Qwen2.5-0.5B, browser TTS) | implemented; models run live on the laptop | real STT on SAPI audio, real LLM replies, speaker output; no pose slowdown measured; a real person speaking not yet tested |
+| One-command start/stop | implemented, run once | `scripts\start-mira2.cmd`, `scripts\stop-mira2.cmd` |
+| Kinect path | not run | no Kinect connected on 2026-12-15 |
+
+Final automated results (2026-12-15, on a0b3bff + docs): pose 212 passed / 8 skipped
+(211/1 with real models + KIMORE per the audit stream); dashboard 294/294, tsc, oxlint,
+build clean (no simulation code in the bundle); mobile 72/72 + tsc; pgTAP 711/711;
+Edge Function unit 57/57, integration 34/34; assistant 32, voice 39. Simulation on
+the final code: individual 19/19, group2 42/42, group3 61/61, navigation 19/19,
+errors 57/57 (`testing/simulation/2026-12-15T15-53…16-12`).
+
+Open questions: Sara — MIRA15 ensemble (8-model release default vs Jetson's 3
+`all_seed` models), 512×424 vs 1920×1080 input, which accuracy may be quoted.
+User — Arabic speech (multilingual Whisper + Windows Arabic voice; 0.5B model weak
+in Arabic chat), Whisper speed on CPU (~4 s; `whisper_all = false` or CUDA build),
+remote staff alerts (needs DB change). Not fixed: the once-seen individual rest
+freeze (not reproduced; watch in A3.7); no separate next-exercise transition card.
+
 ## Baseline
 
 * Source: `LamyaFS/MIRA-Capstone` branch `feat/presentation-voice`, commit

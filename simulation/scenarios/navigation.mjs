@@ -48,12 +48,16 @@ export async function run(run) {
     run.check('Dashboard says this is a simulation', /simulation/i.test(await run.text()));
     await run.shot('call-received');
   });
-  await run.step('Simulated travel, then staff mark arrival (PIN)', async () => {
-    run.log('Simulated travel: MIRA does not move; waiting a few seconds as if it travelled.');
-    await run.wait(6000);
-    await run.click(/Staff: Mark arrived/);
+  await run.step('Staff send MIRA (PIN); simulated trip; arrival', async () => {
+    run.log('Simulated travel: MIRA does not move; the dashboard shows a simulated trip.');
+    await run.click(/Staff: Send MIRA/);
     await run.until(() => run.passPin(), { what: 'PIN dialog', timeout: 10000 });
-    await run.wait(3000);
+    run.check('Trip labelled as simulated', /simulat/i.test(await run.text()));
+    await run.shot('simulated-trip');
+    await run.until(async () => {
+      const r = (await adminRest(`navigation_requests?id=eq.${call.id}&select=status`)).data[0];
+      return r?.status === 'simulated_arrived';
+    }, { what: 'simulated arrival', timeout: 40000 });
     const row = (await adminRest(`navigation_requests?id=eq.${call.id}&select=status,simulated`)).data[0];
     run.check('Arrival saved as SIMULATED', row?.status === 'simulated_arrived' && row?.simulated === true, JSON.stringify(row));
     await run.shot('arrived-link-qr');

@@ -289,8 +289,7 @@ export async function run(run) {
     await run.shot('errors-lobby');
     const people = members.map((p, i) => ({ id: `D${i + 1}`, label: `Patient ${p.slot}`, x: [-0.55, 0.65][i], pace: [1, 1.5][i], patient: p }));
     // Iman's face was enrolled on an earlier visit: MIRA stores her SYNTHETIC face
-    // code (the same face-enrollment "store" call the dashboard makes). A face
-    // saved during a session is only used from the next session on.
+    // code (the same face-enrollment "store" call the dashboard makes).
     const fc = await pose({ cmd: 'face_code', id: people[0].id });
     const stored = await fn(kiosk.token, 'face-enrollment', {
       action: 'store', patient_id: members[0].patientId, embedding: fc.embedding,
@@ -317,7 +316,7 @@ export async function run(run) {
           await run.wait(2500);
           await run.shot('identity-lost');
           const t = await card.innerText().catch(() => '');
-          run.check('Identity loss shown on the card', /cannot see|Not recognised|Checking/i.test(t), t.split('\n').find((l) => /MIRA|recognised|Checking/.test(l)) ?? '');
+          run.check('Identity loss shown on the card', /Identity check|cannot see|Not recognised|Checking/i.test(t), t.split('\n').find((l) => /Identity check|MIRA|recognised|Checking/.test(l)) ?? '');
           await run.until(async () => /MIRA is counting/.test(await card.innerText().catch(() => '')), { what: 'identity recovered', timeout: 40000 })
             .then(() => run.check('Identity recovered (simulated face code) and counting resumed', true))
             .catch(() => run.check('Identity recovered (simulated face code) and counting resumed', false));

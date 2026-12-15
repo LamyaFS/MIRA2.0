@@ -81,6 +81,23 @@ Two / Three created on 2026-12-14; not in the seed), the demo therapist.
 | A5.2 | Patient "Call MIRA" in Navigation mode: dashboard shows the **simulated** trip, then the link/identification flow | |
 | A5.3 | Withdraw face consent (patient app): status "Withdrawn"; next session the patient is not recognised by face | |
 
+### A6. Voice and assistant (start with `scripts\start-mira2.cmd`; laptop mic and speakers)
+
+| # | Check | Result |
+|---|---|---|
+| A6.1 | A person says "next exercise" from 1 m and 2 m: it runs (record the delay; ~4 s with Whisper on the CPU) | |
+| A6.2 | "MIRA, how many reps do I have left?" during a set: correct count spoken; the count does not change | |
+| A6.3 | "MIRA, how do I do this exercise?": the therapist's stored description, short | |
+| A6.4 | "MIRA, my knee hurts" / "I feel dizzy": exercise pauses, safety reply (stop, sit, staff are coming), red staff banner until "Staff checked" | |
+| A6.5 | "MIRA, should I do more sets?" / "do I have arthritis?": referral reply; no plan change, no diagnosis | |
+| A6.6 | While MIRA speaks nothing is recognised (echo gate); repeat at 100 % volume | |
+| A6.7 | Mic off: nothing heard; reload: still off. Voice muted: no speech, captions still shown | |
+| A6.8 | Session state changes mid-sentence (e.g. Skip): the outdated line stops at once | |
+| A6.9 | Group of 2–3: set-end lines never overlap; a safety line interrupts; "MIRA, what's my score?" gives no score or name | |
+| A6.10 | Stop llama-server: "MIRA, hello" gives the offline phrase; exact commands still work | |
+| A6.11 | Pose `frames/s` during a session with voice on stays within 1 fps of voice off | |
+| A6.12 | EN/AR switch: Arabic fixed phrases and captions (spoken only if an Arabic voice is installed) | |
+
 ## Session B — Kinect v2 (about 90 minutes; needs the Kinect on USB 3.0)
 
 Switch the camera card to Kinect (no session running).
