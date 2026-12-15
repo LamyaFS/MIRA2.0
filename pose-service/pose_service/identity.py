@@ -225,13 +225,23 @@ class IdentityManager:
         free = [p for tid, p in self._live.items() if tid not in bound]
         if not free:
             return "no_person"
+        others_waiting = any(k != slot and o.identity != "identified" for k, o in self.slots.items())
         if s.identity == "uncertain" and s.last_box is not None:
+            # Two patients both unconfirmed may have swapped places: a position cannot tell them
+            # apart, so with more than one free person staff first ask the others to step aside
+            # (or the patients are re-identified by face).
+            if others_waiting and len(free) > 1:
+                return "ambiguous"
             reference = _centre(s.last_box)
         else:
             by_place = self._by_place(slot, free)
             if by_place is not None:
                 self._bind(s, by_place, "supervised")
                 return "ok"
+            if len(self.slots) > 1 and len(free) > 1:
+                # A group whose free people do not match the waiting slots one to one: someone
+                # extra (a bystander) or someone missing. Never guess: ask the others to step aside.
+                return "ambiguous"
             reference = np.array(image_size, dtype=float) / 2
         ranked = sorted(free, key=lambda p: float(np.linalg.norm(_centre(p.box) - reference)))
         if len(ranked) > 1:

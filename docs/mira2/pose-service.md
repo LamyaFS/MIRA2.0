@@ -92,7 +92,15 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   person nearest where an uncertain slot was last seen; a first confirmation by place
   when free people and unconfirmed slots match one to one (A on the patients' left,
   then B, C: two people side by side are equally far from the centre); else nearest
-  the image centre;
+  the image centre. Places are the patients' own left/right as they face MIRA (the
+  dashboard cards run A, B, C left to right); the camera preview (`/stream`) shows the
+  camera's view, so with the un-mirrored webcam Patient A appears on the preview's
+  RIGHT. A Kinect image found mirrored (mirror check `labels_swapped` →
+  `swap_left_right = true`) flips the order (`image_mirrored`). In a group, a first
+  confirmation with a bystander or someone missing, and a reconfirmation while another
+  patient is also unconfirmed with more than one free person, are refused `ambiguous`
+  (never guessed). Face recognition always wins: a person confirmed by place whose face
+  matches another participant is unbound (`face_mismatch`) and bound to the right one;
   refused `ambiguous` when the second-nearest is not 1.3x farther, `no_person` when
   nobody is free). Staff can reconfirm during the slot's active set; only that slot
   pauses, the others keep counting.

@@ -57,6 +57,13 @@ Two / Three created on 2026-12-14; not in the seed), the demo therapist.
 | A4.1 | Therapist app creates the group (form) without error; patients' apps list it | |
 | A4.2 | All scan the same QR; lobby counts correct; an outsider cannot join | |
 | A4.3 | Enrolled patients identified by face automatically (no staff button) | |
+| A4.3a | Face first: enrolled patients stand in the WRONG order (B on the left). Both identified by face, each to their own card; no staff action needed | |
+| A4.3b | No identity by position alone: with nobody enrolled, cards stay "Not identified yet" until staff press "Staff: confirm …" (PIN) | |
+| A4.3c | Staff confirmation by place: patients stand A on their left, B on their right (as they face MIRA); confirm A then B; each card gets the right person (check by raising one arm). In the camera preview `/stream` (webcam, un-mirrored) A appears on the RIGHT | |
+| A4.3d | Face overrides place: an enrolled patient deliberately stands in the other's place and staff confirm by place; within a few seconds the face corrects it (card shows the right patient, method "face") | |
+| A4.3e | Bystander during confirmation: a third person stands in view; "Staff: confirm …" is refused ("ask the other people to step aside"); after they leave it works | |
+| A4.3f | Change places after identification: A and B walk past each other and swap places; names, rep counts and (Kinect) scores stay with the right person; record any swap | |
+| A4.3g | Both lose tracking and come back swapped (e.g. both step out together): staff confirm refused while both are unconfirmed and both in view; face re-identifies, or staff confirm after one steps aside | |
 | A4.4 | Different speeds: each counter independent (record counts vs actual) | |
 | A4.5 | A non-participant walks through the back: nobody's exercise interrupted | |
 | A4.6 | Two patients swap places: no identity swap (record); any uncertain slot is re-identified by face or staff confirm; only that patient pauses | |

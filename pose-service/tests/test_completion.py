@@ -429,10 +429,52 @@ class FirstConfirmationByPlace(unittest.TestCase):
         hub.assign("A")
         self.assertEqual(hub.track_of("A"), 1)
 
-    def test_a_bystander_means_no_place_rule(self):
+    def test_a_bystander_is_never_assigned(self):
         hub = self.hub_with_two(extra=person(3, pose("E5", 0), [236.0, 40.0, 276.0, 400.0]))
-        hub.assign("A")  # nearest the centre: the bystander standing in the middle, clearly nearest
-        self.assertEqual(hub.track_of("A"), 3, "falls back to the centre rule (not by place)")
+        with self.assertRaises(HubError) as caught:
+            hub.assign("A")  # three people for two slots: no guessing, even for the one nearest the centre
+        self.assertEqual(caught.exception.code, "ambiguous")
+        self.assertIsNone(hub.track_of("A"))
+
+    def test_face_takes_priority_over_standing_order(self):
+        hub = make_hub()
+        face_b = np.zeros(128); face_b[0] = 1.0
+        hub.set_participants("s", {"A": None, "B": [face_b.tolist()]})
+        people = [person(1, pose("E5", 0), MIDDLE_LEFT), person(2, pose("E5", 0), MIDDLE_RIGHT)]
+        hub.update(obs(0.0, *people))
+        hub.assign("A")  # by place: track 2 (patients' left)
+        self.assertEqual(hub.track_of("A"), 2)
+        hub.identity.apply_face(2, face_b)  # ... but track 2 shows B's face
+        self.assertNotEqual(hub.track_of("A"), 2, "face mismatch breaks the place confirmation")
+        hub.identity.apply_face(2, face_b)
+        self.assertEqual((hub.track_of("B"), slot(hub, "B")["method"]), (2, "face"))
+
+    def test_identities_follow_people_not_places(self):
+        hub = self.hub_with_two()
+        hub.assign("A")
+        hub.assign("B")
+        a, b = hub.track_of("A"), hub.track_of("B")
+        # The two walk past each other and swap places; their tracks stay the same.
+        for i, x in enumerate(range(0, 121, 10)):
+            left = [156.0 + x, 40.0, 236.0 + x, 400.0]
+            right = [276.0 - x, 40.0, 356.0 - x, 400.0]
+            hub.update(obs(0.1 + i / 30, person(1, pose("E5", 0), left), person(2, pose("E5", 0), right)))
+        self.assertEqual((hub.track_of("A"), hub.track_of("B")), (a, b))
+
+    def test_two_uncertain_patients_cannot_be_reconfirmed_by_position(self):
+        hub = self.hub_with_two()
+        hub.assign("A")
+        hub.assign("B")
+        hub.update(obs(1.0))  # both out of view
+        hub.update(obs(2.5))  # lost for longer than the grace: both uncertain
+        hub.update(obs(2.6, person(7, pose("E5", 0), MIDDLE_LEFT), person(8, pose("E5", 0), MIDDLE_RIGHT)))
+        self.assertEqual((slot(hub)["identity"], slot(hub, "B")["identity"]), ("uncertain", "uncertain"))
+        with self.assertRaises(HubError) as caught:
+            hub.assign("A")  # they may have swapped places
+        self.assertEqual(caught.exception.code, "ambiguous")
+        hub.update(obs(2.7, person(7, pose("E5", 0), MIDDLE_LEFT)))  # B steps aside
+        hub.assign("A")
+        self.assertEqual(hub.track_of("A"), 7)
 
 
 # ---------------------------------------------------------------- 6. inactivity

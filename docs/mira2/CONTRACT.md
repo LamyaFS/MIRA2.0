@@ -124,7 +124,10 @@ embeddings.
 the unassigned person nearest where an `uncertain` slot was last seen; for a slot's
 first confirmation, by place when the free people and the unconfirmed slots match one
 to one (A on the patients' left as they face MIRA, then B, C; `image_mirrored` from
-`[camera] swap_left_right`); else nearest the image centre. Refused with `409 {"code":"ambiguous"}` when the
+`[camera] swap_left_right`); else nearest the image centre (individual only: in a
+group, a bystander or a missing person, or two unconfirmed patients with more than
+one free person, is refused `ambiguous`). Never automatic: only this staff call binds
+by position, and a face match always overrides it (`face_mismatch`). Refused with `409 {"code":"ambiguous"}` when the
 second-nearest unassigned person is not at least `[identity]
 assign_ambiguity_ratio` (1.3) times as far (staff ask the others to step aside),
 `409 {"code":"no_person"}` when nobody unassigned is in view. Allowed while the
