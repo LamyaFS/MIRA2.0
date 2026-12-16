@@ -26,7 +26,7 @@ camera and people), **clinical** (never claimed).
 | MIRA15 | audited | per-exercise = joint weights; in-sample MAE 1.90/50 (wiring check, not accuracy); valid=false → not scored; mirror flag reaches MIRA15 |
 | Set verification | implemented | thresholds documented, none validated on MIRA sets |
 | Voice + LLM (original stack: Vosk, whisper.cpp small.en, llama.cpp Qwen2.5-0.5B, browser TTS) | implemented; models run live on the laptop | real STT on SAPI audio, real LLM replies, speaker output; no pose slowdown measured; a real person speaking not yet tested |
-| One-command start/stop | implemented, run once | `scripts\start-mira2.cmd`, `scripts\stop-mira2.cmd` |
+| One-command start/stop | implemented; start→stop→start verified 2026-12-16 | `scripts\start-mira2.cmd`, `scripts\stop-mira2.cmd` |
 | Kinect path | not run | no Kinect connected on 2026-12-15 |
 
 Final automated results (2026-12-15, on a0b3bff + docs): pose 212 passed / 8 skipped
@@ -43,12 +43,30 @@ Offline webcam 3-D evaluation (79f409a; `docs/mira2/webcam3d-evaluation.md`):
 MotionBERT-Lite on projected KIMORE skeletons; no exercise passes the proposed gates;
 live webcam scoring NOT enabled (awaiting the user's decision).
 
-Open questions: Sara — MIRA15 ensemble (8-model release default vs Jetson's 3
-`all_seed` models), 512×424 vs 1920×1080 input, which accuracy may be quoted.
-User — Arabic speech (multilingual Whisper + Windows Arabic voice; 0.5B model weak
-in Arabic chat), Whisper speed on CPU (~4 s; `whisper_all = false` or CUDA build),
-remote staff alerts (needs DB change). Not fixed: the once-seen individual rest
-freeze (not reproduced; watch in A3.7); no separate next-exercise transition card.
+## Final state (2026-12-16, submission)
+
+Commits since the list above: ca02971, 79f409a, a88cd43, 2350566, 6c99d5f (all local).
+Decisions (user, 2026-12-16): MIRA15 = release's 8-model ensemble (`ms_fold0-4` +
+`ms_all_seed145-147`, 40 SHA-256 pins); Kinect input stays 512×424; no MIRA15
+accuracy quoted; experimental webcam AI on for all exercises (MotionBERT-Lite,
+labelled experimental, saved as test mode `experimental_webcam`, staff switch).
+Also done: remote staff alerts (DB + kiosk + mobile), Arabic STT option
+(whisper-ar on 8771), `whisper_all = false` (voice commands ~1.3 s).
+
+Final automated results (on 6c99d5f): pose 239 passed / 11 skipped; voice 45;
+assistant 32; dashboard 308/308 + tsc + oxlint + build (no simulation in bundle);
+mobile 79/79 + tsc; Edge Function unit 63/63, integration 35/35; pgTAP 761/761.
+
+Start/stop cycle verified 2026-12-16: start → stop (all owned processes stopped,
+ports 5173 and 8766–8771 free, Supabase untouched) → start; all services healthy;
+webcam 7.3 fps (`lowFrameRate`), experimental capability on, functions 401 without auth.
+
+Still open (physical): Session A (webcam, people, phone) and Session B (Kinect) per
+`docs/mira2/physical-testing-checklist.md`; real-speaker English/Arabic speech;
+Windows Arabic voice (admin install). Known limits: webcam AI weak (no exercise
+passes the gates; E5 recall 0.21; E3–E5 counting misses ~2.5–3 reps); the
+once-seen individual rest freeze (not reproduced; watch in A3.7); no separate
+next-exercise card; group staff alerts name no patient; all thresholds provisional.
 
 ## Baseline
 
