@@ -13,7 +13,9 @@ Jetson.
 Navigation mode is a **simulation**: the robot does not move.
 
 > Status of each part, test results and known limitations: `DEVELOPMENT_STATUS.md`.
-> Hardware checks still to do: `docs/mira2/physical-testing-checklist.md`.
+> Hardware checks still to do: `docs/mira2/submission-checklist.md` (essential, ~35 min)
+> or the full `docs/mira2/physical-testing-checklist.md`.
+> Installing from the submission package (zips) on another computer: `docs/mira2/submission-package.md`.
 
 ## 1. Requirements
 
@@ -147,7 +149,7 @@ Then check the models and hashes:
 ```
 
 Expected result: `model OK (sha256 c74227d2fe43...)` and
-`MIRA15 scorer OK (3 models, sha256 d0e6c447be8f...)`, then exit code 0.
+`MIRA15 scorer OK (8 models, sha256 f66659315b0b...)`, then exit code 0.
 
 * `check` covers the classifier and MIRA15 only.
 * YOLO and the face models are hash-checked when `serve` starts. The health reply

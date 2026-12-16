@@ -17,7 +17,7 @@ Phone: `cd mobile; npx expo start -c`. Accounts: `INSTALL.md`. **Stop:** `script
 |---|---|---|
 | 1 | Start script prints every service "healthy"; dashboard shows the purple "EXPERIMENTAL — webcam 3-D estimate" banner [A1.1, A3x.1] | |
 | 2 | Cover the lens 5 s, then uncover: joints clear, camera comes back by itself [A1.3] | |
-| 3 | Face enrollment: Patient One scans the robot QR with the phone, "Set up face recognition", capture alone → "Face saved"; therapist app shows "Enrolled" [A2.2–A2.5] | |
+| 3 | Face enrollment: Patient One (seeded Patient A, or a test patient you created) scans the robot QR with the phone, "Set up face recognition", capture alone → "Face saved"; therapist app shows "Enrolled" [A2.2–A2.5] | |
 | 4 | Individual session (Patient One, E1 Arm Lift 2×5): identified **by face** without staff [A3.1] | |
 | 5 | Do exactly 10 reps; record counted: __ [A3.3] | |
 | 6 | **Freeze fix:** during the rest, switch to another window for ~10 s and back. The rest timer keeps running and the screen stays on the exercise (no "Starting…", no jump back to the plan) [A3.7] | |
@@ -27,7 +27,7 @@ Phone: `cd mobile; npx expo start -c`. Accounts: `INSTALL.md`. **Stop:** `script
 | 10 | Second person steps right in front of Patient One: "Identity check" pause, then re-identified [A3.5] | |
 | 11 | Voice: "next exercise" spoken from 1 m works; "MIRA, how many reps do I have left?" answers correctly [A6.1, A6.2] | |
 | 12 | "MIRA, I feel dizzy": exercise pauses, safety reply, red staff banner; therapist phone shows the alert within 15 s; "Staff checked" clears it [A6.4, A6.14, A6.15] | |
-| 13 | Group of 2 (Patient One enrolled + Patient Two): both join with the same QR; One identified by face; Two by "Staff: confirm" (PIN) [A4.2, A4.3, A4.3c] | |
+| 13 | Group of 2 (Patient One enrolled + Patient Two; seed group "Morning pair"): both join with the same QR; One identified by face; Two by "Staff: confirm" (PIN) [A4.2, A4.3, A4.3c] | |
 | 14 | The two swap places after identification: names and counts stay with the right person [A4.3f] | |
 | 15 | In the group, "MIRA, my knee hurts": therapist phone alert names the group **and lists both patients with their letters** ("MIRA cannot tell who spoke") | |
 | 16 | Stop script, then start script again: everything healthy again | |
