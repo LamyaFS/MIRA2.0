@@ -1,10 +1,11 @@
 """Diagnostics (not part of the results): axis-sign check of the lifted skeleton."""
+import os
 import sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import evaluate as ev
-recs = [r for r in ev.records(Path(r"<KIMORE folder>")) if r["split"] == "TESTING"]
+recs = [r for r in ev.records(Path(os.environ["KIMORE_ROOT"])) if r["split"] == "TESTING"]
 L = ev.mb.MotionBERTLifter()
 for r in [x for x in recs if x["exercise"] in (1, 3)][:4]:
     xyz25 = ev.fill_time(ev.read_skeleton(r["path"])[..., :3].astype(np.float64))

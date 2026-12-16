@@ -5,7 +5,7 @@ a virtual 1280x720 webcam (2-D, what a detector would see), lifted back to 3-D b
 converted to each model's own input, and compared with the same models on the genuine 3-D
 input. OFFLINE ONLY: nothing here touches the live pose service or the dashboard.
 
-    set KIMORE_ROOT=<KIMORE folder>
+    set KIMORE_ROOT=<KIMORE folder containing TESTING and TRAINING>
     pose-service\\.venv\\Scripts\\python evaluation\\webcam3d\\evaluate.py [--quick]
 
 Writes evaluation/webcam3d/results/{summary.json, recordings.csv}.
@@ -246,7 +246,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="2 recordings per exercise (smoke test)")
     args = ap.parse_args()
-    kimore = Path(os.environ.get("KIMORE_ROOT", r"<KIMORE folder>"))
+    kimore = Path(os.environ["KIMORE_ROOT"])
     out_dir = HERE / "results"
     out_dir.mkdir(exist_ok=True)
     t0 = time.time()

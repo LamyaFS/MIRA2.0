@@ -69,7 +69,7 @@ def count_lifted_live(lifter, xy, conf, code: str) -> int:
 
 
 def main() -> None:
-    kimore = Path(os.environ.get("KIMORE_ROOT", r"<KIMORE folder>"))
+    kimore = Path(os.environ["KIMORE_ROOT"])
     subjects = ev.release_subjects()
     fold_of = ev.subject_folds(subjects, [s.split("/")[0] for s in subjects], 5, 420)
     recs = [r for r in ev.records(kimore) if r["sid"] in fold_of and r["split"] == "TESTING"]

@@ -75,7 +75,7 @@ Only `DSTformer` is imported from the MotionBERT code. Nothing was installed int
 
 ```bat
 cd C:\Projects\MIRA2
-set KIMORE_ROOT=<KIMORE folder>
+set KIMORE_ROOT=<KIMORE folder containing TESTING and TRAINING>
 pose-service\.venv\Scripts\python evaluation\webcam3d\evaluate.py          (about 25 min on an RTX 4070; --quick for 10 recordings)
 pose-service\.venv\Scripts\python evaluation\webcam3d\benchmark.py         (about 2 min; reads logs\mira2\pose.log, calls 127.0.0.1:8769)
 ```
