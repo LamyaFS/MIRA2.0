@@ -36,6 +36,13 @@ Edge Function unit 57/57, integration 34/34; assistant 32, voice 39. Simulation 
 the final code: individual 19/19, group2 42/42, group3 61/61, navigation 19/19,
 errors 57/57 (`testing/simulation/2026-12-15T15-53…16-12`).
 
+Laptop model testing (2026-12-16): KIMORE replay + Kinect session recorder built and
+run end to end (ca02971; `docs/mira2/replay.md`): real ST-GCN/MIRA15 on genuine
+recorded skeletons, saved as test mode `replay`, hidden from patients and averages.
+Offline webcam 3-D evaluation (79f409a; `docs/mira2/webcam3d-evaluation.md`):
+MotionBERT-Lite on projected KIMORE skeletons; no exercise passes the proposed gates;
+live webcam scoring NOT enabled (awaiting the user's decision).
+
 Open questions: Sara — MIRA15 ensemble (8-model release default vs Jetson's 3
 `all_seed` models), 512×424 vs 1920×1080 input, which accuracy may be quoted.
 User — Arabic speech (multilingual Whisper + Windows Arabic voice; 0.5B model weak
