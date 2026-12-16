@@ -74,7 +74,7 @@ def load_config(path: str) -> Config:
     if not Path(path).is_file():
         raise ConfigError(f"config file not found: {path}")
     try:
-        parser.read(path, encoding="utf-8")
+        parser.read(path, encoding="utf-8-sig")  # also accepts a BOM (Windows PowerShell 5.1)
     except configparser.Error as error:
         raise ConfigError(f"invalid config file: {error}") from error
     if not parser.has_section("voice"):

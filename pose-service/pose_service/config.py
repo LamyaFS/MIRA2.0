@@ -440,7 +440,7 @@ def load_config(path: str) -> Config:
     parser = configparser.ConfigParser(interpolation=None)
     if not Path(path).is_file():
         raise ConfigError(f"config file not found: {path}")
-    parser.read(path, encoding="utf-8")
+    parser.read(path, encoding="utf-8-sig")  # also accepts a BOM (Windows PowerShell 5.1)
     section = parser["service"] if parser.has_section("service") else {}
     d = Config()
     try:
