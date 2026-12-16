@@ -26,6 +26,7 @@ camera and people), **clinical** (never claimed).
 | MIRA15 | audited | per-exercise = joint weights; in-sample MAE 1.90/50 (wiring check, not accuracy); valid=false → not scored; mirror flag reaches MIRA15 |
 | Set verification | implemented | thresholds documented, none validated on MIRA sets |
 | Voice + LLM (original stack: Vosk, whisper.cpp small.en, llama.cpp Qwen2.5-0.5B, browser TTS) | implemented; models run live on the laptop | real STT on SAPI audio, real LLM replies, speaker output; no pose slowdown measured; a real person speaking not yet tested |
+| Rest freeze (tab refocus remounted the session) | fixed 2026-12-16; reproduced and verified in the browser | physical re-check: submission checklist row 6 |
 | One-command start/stop | implemented; start→stop→start verified 2026-12-16 | `scripts\start-mira2.cmd`, `scripts\stop-mira2.cmd` |
 | Kinect path | not run | no Kinect connected on 2026-12-15 |
 
@@ -61,12 +62,42 @@ Start/stop cycle verified 2026-12-16: start → stop (all owned processes stoppe
 ports 5173 and 8766–8771 free, Supabase untouched) → start; all services healthy;
 webcam 7.3 fps (`lowFrameRate`), experimental capability on, functions 401 without auth.
 
-Still open (physical): Session A (webcam, people, phone) and Session B (Kinect) per
-`docs/mira2/physical-testing-checklist.md`; real-speaker English/Arabic speech;
-Windows Arabic voice (admin install). Known limits: webcam AI weak (no exercise
-passes the gates; E5 recall 0.21; E3–E5 counting misses ~2.5–3 reps); the
-once-seen individual rest freeze (not reproduced; watch in A3.7); no separate
-next-exercise card; group staff alerts name no patient; all thresholds provisional.
+### Submission pass (2026-12-16 evening): c212eca, 207ee33, b6a0e63, 3f4ab87
+
+* **Rest freeze — found and fixed.** supabase-js repeats `SIGNED_IN` for the same user
+  when the tab becomes visible again; the app reloaded on it and remounted the running
+  session on its plan screen ("Starting…" = the freeze, then "Continue Session"). Now
+  only a different user reloads (`kiosk/src/lib/authEvents.ts`). Reproduced in the
+  browser on the old code (3 resets) and 0 resets on the fix (2 runs). Server state
+  was never lost; "Continue Session" remains the recovery if the page is reloaded.
+* Results screen shows "Up next" (name, dose) — seen in the simulation screenshot.
+* Group staff alerts: `get_my_staff_alerts.group_patients` (slot + name, absent members
+  left out); the phone lists them ("MIRA cannot tell who spoke"). Never guessed onto one.
+* Experimental webcam: scores never spoken; an experimental bout is saved only with its
+  set attempt (= test session). Screen labels unchanged ("experimental estimate").
+* Kinect configuration unchanged (512×424, 8-model ensemble).
+* Config files with a UTF-8 BOM now load (found while reproducing the install).
+* Short checklist: `docs/mira2/submission-checklist.md` (~35 min + optional 20 min Kinect).
+* Package: `scripts\package-submission.ps1` → `C:\Projects\MIRA2-submission\`
+  (source zip from HEAD, models zip with the 40 MIRA15 pins verified, SHA256SUMS,
+  README = `docs/mira2/submission-package.md`). No secrets, `.env`, `config.ini`,
+  KIMORE data, recordings or personal paths (scanned).
+* Reproduction from the zips in a different folder (`C:\Temp\mira2-repro`), fresh
+  `npm ci` and Python venv: pose `check` 8 models OK, pose 240 passed / 11 skipped,
+  dashboard 312/312 + tsc + oxlint + build, mobile 80/80 + tsc, Edge Function unit
+  63/63. Not reproduced there: a second Supabase stack (same project ports; the same
+  migrations pass pgTAP 766/766 on the main stack), live camera (one webcam), voice
+  models (downloaded by `setup-voice.ps1`). Same computer, not another one.
+
+Final automated results (main repo): pose 240/11 skipped; voice 45; assistant 32;
+dashboard 312/312; mobile 80/80; pgTAP 766/766; Edge Function unit 63/63,
+integration 35/35; simulation on the final code: individual 19/19, group2 42/42,
+group3 61/61, navigation 19/19, errors 57/57 (`testing/simulation/2026-12-16T16-50…17-09`).
+
+Still open (physical): `docs/mira2/submission-checklist.md`; real-speaker English/Arabic
+speech; Windows Arabic voice (admin install). Known limits: webcam AI weak (no exercise
+passes the gates; E5 recall 0.21; E3–E5 counting misses ~2.5–3 reps); all thresholds
+provisional; Kinect path unvalidated.
 
 ## Baseline
 
