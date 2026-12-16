@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminAllowedDuring } from '../admin/visibility';
 import type { ScoredBout } from '../execution/aiScores';
 import { useAssistantContext, useVoiceCommands } from '../voice/registry';
+import { useStaffAlertSession } from '../voice/staffAlert';
 
 import { CURRENT_PROGRESS_SOURCE, type ProgressSource } from '../execution/exerciseProgress';
 import { confirmedResult, type RecordedResult } from '../execution/exerciseResults';
@@ -259,6 +260,8 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
     { id: 'finish-session', run: () => void advance(exercises), enabled: showsPlan && !current && !busy },
     { id: 'end-session', run: secondary.onEnd, enabled: showsPlan && !busy, confirm: 'end the session' },
   ]);
+  // Remote staff alerts raised during this session belong to it (voice/staffAlert.ts).
+  useStaffAlertSession(session.sessionId);
   // MIRA 2.0: the first name lets MIRA greet the patient (individual session on the patient's own screen).
   useAssistantContext(
     showsPlan

@@ -65,7 +65,7 @@ def parse_result(raw: str, min_confidence: float) -> Utterance | None:
 class Recognizer:
     def __init__(self, model_path: str, sample_rate: int, phrases: list[str] | None, min_confidence: float,
                  factory: Callable[..., object] | None = None, command_confidence: float | None = None,
-                 whisper_all: bool = False):
+                 whisper_all: bool = False, force_whisper: Callable[[], bool] | None = None):
         if factory is None:
             from vosk import KaldiRecognizer, Model, SetLogLevel  # noqa: PLC0415
 
@@ -82,12 +82,14 @@ class Recognizer:
         self._min_confidence = min_confidence
         self._command_confidence = command_confidence
         self._whisper_all = whisper_all and command_confidence is not None
+        # MIRA 2.0: Arabic selected on the dashboard -> every utterance goes to Whisper (Vosk is English).
+        self._force_whisper = force_whisper if command_confidence is not None else None
         self._max_audio = MAX_UTTERANCE_S * sample_rate * 2
 
     def _decide(self, raw: str, audio: bytes) -> Utterance | Unsure | None:
         if self._command_confidence is None:
             return parse_result(raw, self._min_confidence)
-        if self._whisper_all:
+        if self._whisper_all or (self._force_whisper is not None and self._force_whisper()):
             return Unsure(audio, parse_result(raw, 0.0)) if heard_anything(raw) else None
         if is_confident(raw, self._command_confidence):
             return parse_result(raw, 0.0)
@@ -160,6 +162,7 @@ class Gate:
         self._clock = clock
         self._lock = threading.Lock()
         self.mic_enabled = True
+        self.language = "en"  # MIRA 2.0: the dashboard's EN/AR choice (routes Whisper)
         self._speaking = False
         self._quiet_until = 0.0
         self.changed = threading.Event()
@@ -175,12 +178,16 @@ class Gate:
             if not speaking:
                 self._quiet_until = self._clock() + self.tail_s
 
+    def set_language(self, language: str) -> None:
+        with self._lock:
+            self.language = "ar" if language == "ar" else "en"
+
     def muted(self) -> bool:
         with self._lock:
             return self._speaking or self._clock() < self._quiet_until
 
     def state(self) -> dict:
-        return {"micEnabled": self.mic_enabled, "muted": self.muted()}
+        return {"micEnabled": self.mic_enabled, "muted": self.muted(), "language": self.language}
 
     def filter(self, chunks: Iterable[bytes]) -> Iterator[bytes]:
         for chunk in chunks:

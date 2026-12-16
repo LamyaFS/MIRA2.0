@@ -29,7 +29,7 @@ export function VerificationPanel({ phase, code, canRepeat, busy = false, compac
     );
   }
   if (phase.kind !== 'review') return null;
-  const message = reviewMessage(phase.outcome, code, phase.predicted);
+  const message = reviewMessage(phase.outcome, code, phase.predicted, phase.attempt.mode);
   const wrong = phase.outcome === 'wrong_exercise';
   return (
     <div className={`verify-panel verify-review ${compact ? 'verify-compact' : ''}`} role="alertdialog" aria-labelledby={`verify-title-${phase.attempt.key}`}>

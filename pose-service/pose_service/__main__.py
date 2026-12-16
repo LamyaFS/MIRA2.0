@@ -153,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     identity.image_mirrored = config.camera.swap_left_right
     hub = SlotHub(make_context, identity, legacy, activity, config.flip_x,
                   idle_motion_fraction=config.idle_motion_fraction)
+    experiment = load_experiment(config, predictors, activity, mira15, analysis_lock)
+    if experiment is not None:
+        hub.start_experiment(experiment)
     if config.recorder.enabled:
         yolo_sha = sha256_file(config.camera.yolo_model) if Path(config.camera.yolo_model).is_file() else None
         hub.recorder = SessionRecorder(
@@ -194,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
                 # Testing: the active source replays recorded data (the kiosk shows a banner).
                 "replay": view["active"] in deck.sources(), "recorder": config.recorder.enabled,
                 # Service time of the newest frame (seconds): the kiosk maps bout start/end with it.
-                "frameTime": hub.latest_t}
+                "frameTime": hub.latest_t,
+                # EXPERIMENTAL webcam mode active (MotionBERT 3-D estimate; results are labelled).
+                "experimental": hub.experimental_active()}
 
     server = FeedServer(config, latest, health, control=control)
     cameras.select(config.camera_source)
@@ -211,6 +216,28 @@ def main(argv: list[str] | None = None) -> int:
             hub.recorder.wait()
         server.server_close()
     return 0
+
+
+def load_experiment(config, predictors, activity, mira15, lock):
+    """The EXPERIMENTAL webcam mode, or None (limited webcam mode, as before). A missing or
+    wrong MotionBERT never stops the service."""
+    from .lifting import MB_DIR, LiftingError, MotionBERTLifter  # noqa: PLC0415
+    from .slots import WebcamExperiment  # noqa: PLC0415
+
+    settings = config.experimental
+    if not settings.webcam_lifting:
+        log.info("experimental webcam lifting off ([experimental] webcam_lifting = false): webcam = limited mode")
+        return None
+    try:
+        lifter = MotionBERTLifter(device=settings.device, mb_dir=settings.motionbert_dir or MB_DIR)
+    except (LiftingError, ImportError, OSError, RuntimeError, KeyError) as error:
+        log.warning("experimental webcam lifting unavailable (%s): webcam = limited mode", error)
+        return None
+    log.warning("EXPERIMENTAL webcam mode ON: MotionBERT-Lite 3-D estimate (%s, window %d frames); "
+                "webcam results are labelled experimental and never a clinical assessment",
+                lifter.device, settings.window_frames)
+    return WebcamExperiment(lifter, settings, config.flip_x, config.camera.keypoint_conf,
+                            config.camera.swap_left_right, config.scoring, predictors, activity, mira15, lock)
 
 
 if __name__ == "__main__":

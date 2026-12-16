@@ -105,6 +105,11 @@ if (-not $NoVoice) {
   # whisper.cpp on the CPU (8 threads) keeps the GPU for the pose model.
   Start-Owned 'whisper' 8770 "$Ai\whisper.cpp\Release\whisper-server.exe" @('-m', "`"$Ai\models\ggml-small.en-q5_1.bin`"", '--host', '127.0.0.1', '--port', '8770', '-l', 'en', '-t', '8') $Root
   Wait-Healthy 'whisper' { (Get-Status 'http://127.0.0.1:8770/') -eq 200 } 60 | Out-Null
+  # Opt-in Arabic speech: a second whisper-server with the multilingual model, only if it is installed.
+  if (Test-Path "$Ai\models\ggml-small-q5_1.bin") {
+    Start-Owned 'whisper-ar' 8771 "$Ai\whisper.cpp\Release\whisper-server.exe" @('-m', "`"$Ai\models\ggml-small-q5_1.bin`"", '--host', '127.0.0.1', '--port', '8771', '-l', 'ar', '-t', '8') $Root
+    Wait-Healthy 'whisper-ar' { (Get-Status 'http://127.0.0.1:8771/') -eq 200 } 60 | Out-Null
+  }
   # Same flags as the robot (jetson start.sh): all layers on the GPU, 1024 context, one slot.
   Start-Owned 'llama' 8769 "$Ai\llama.cpp\llama-server.exe" @('-m', "`"$Ai\models\qwen2.5-0.5b-instruct-q4_k_m.gguf`"", '--host', '127.0.0.1', '--port', '8769', '-ngl', '99', '-c', '1024', '--parallel', '1') $Root
   Wait-Healthy 'llama' { (Get-Status 'http://127.0.0.1:8769/health') -eq 200 } 60 | Out-Null

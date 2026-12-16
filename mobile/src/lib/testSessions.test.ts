@@ -7,7 +7,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { assessmentOf, parseSetAttempt } from './boutScores.ts';
-import { isTestSession, parseTestMode, splitTestSessions, TEST_SECTION_TITLE, testSessionLabel } from './testSessions.ts';
+import {
+  experimentalReliabilityNote,
+  experimentalReliabilityNotes,
+  isTestSession,
+  parseTestMode,
+  splitTestSessions,
+  TEST_SECTION_TITLE,
+  testSessionLabel,
+} from './testSessions.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -29,7 +37,7 @@ test('labels name the recording replayed', () => {
   assert.equal(testSessionLabel({ testMode: 'replay', testLabel: 'TESTING/E_ID1/Es3' }),
     'Replay — recorded Kinect data (TESTING/E_ID1/Es3)');
   assert.equal(testSessionLabel({ testMode: 'replay' }), 'Replay — recorded Kinect data');
-  assert.equal(testSessionLabel({ testMode: 'experimental_webcam' }), 'Experimental webcam model (testing)');
+  assert.equal(testSessionLabel({ testMode: 'experimental_webcam' }), 'Experimental webcam estimate (MotionBERT)');
   assert.equal(testSessionLabel({ testMode: null }), null);
   assert.equal(parseTestMode('replay'), 'replay');
   assert.equal(parseTestMode('full'), null);
@@ -56,4 +64,13 @@ test('patients never get test sessions; therapist screens list them apart', () =
   // The patient's progress summary is computed from the patient's own (test-free) history.
   assert.match(read('../../app/therapist/patients/[patientId].tsx'), /computeProgressSummary\(sessions\)/);
   assert.match(read('../../app/therapist/(tabs)/home.tsx'), /splitTestSessions\(all\.sessions\)\.genuine/);
+});
+
+test('experimental webcam sessions carry a per-exercise reliability note (offline evaluation)', () => {
+  const note = experimentalReliabilityNote('E5');
+  assert.ok(note?.startsWith('Experimental estimate'));
+  assert.match(note ?? '', /E5: recognised 21%/);
+  assert.match(note ?? '', /Not a clinical assessment/);
+  assert.equal(experimentalReliabilityNote('E9'), null);
+  assert.deepEqual(experimentalReliabilityNotes(['E1', 'E1', null, 'E3']).length, 2);
 });

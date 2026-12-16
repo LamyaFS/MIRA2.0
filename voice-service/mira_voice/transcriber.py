@@ -45,6 +45,8 @@ def loudness(pcm: bytes, window: int = 1600) -> float:
 def clean_transcript(text: str) -> str:
     text = re.sub(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*", " ", text)
     text = " ".join(text.split()).strip()
+    if re.search(r"[\u0621-\u064A]", text):  # MIRA 2.0: Arabic letters (opt-in Arabic speech)
+        return text
     plain = re.sub(r"[^a-z' ]+", "", text.lower()).strip()
     if not re.search(r"[a-z]", plain) or plain in NOISE_TRANSCRIPTS:
         return ""
@@ -70,8 +72,11 @@ def http_post(url: str, body: bytes, content_type: str) -> bytes:
 
 class Transcriber:
     def __init__(self, url: str, sample_rate: int, min_audio_ms: int, min_rms: float,
-                 post: Callable[[str, bytes, str], bytes] = http_post):
+                 post: Callable[[str, bytes, str], bytes] = http_post, ar_url: str = "",
+                 language_of: Callable[[], str] | None = None):
         self.url = url
+        self.ar_url = ar_url
+        self._language_of = language_of
         self.sample_rate = sample_rate
         self.min_audio_ms = min_audio_ms
         self.min_rms = min_rms
@@ -86,9 +91,14 @@ class Transcriber:
     def transcribe(self, pcm: bytes) -> Utterance | None:
         if not self.worth_it(pcm):
             return None
-        body, content_type = multipart({"response_format": "json", "temperature": "0", "language": "en"},
+        # no_timestamps: whisper-server v1.7.6 (the laptop build) answers "[BLANK_AUDIO]" for short
+        # clips without it (seen live 2026-12-16); older servers ignore the field.
+        arabic = bool(self.ar_url) and self._language_of is not None and self._language_of() == "ar"
+        url = self.ar_url if arabic else self.url
+        body, content_type = multipart({"response_format": "json", "temperature": "0", "language": "ar" if arabic else "en",
+                                        "no_timestamps": "true"},
                                        to_wav(pcm, self.sample_rate))
-        raw = self._post(self.url, body, content_type)
+        raw = self._post(url, body, content_type)
         try:
             text = str(json.loads(raw.decode("utf-8", "replace")).get("text") or "")
         except (ValueError, AttributeError):

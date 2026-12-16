@@ -395,7 +395,7 @@ export const ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
   limited: 'Limited session (laptop camera)',
   manual: 'Manual check',
   replay: 'Replay — recorded Kinect data (test, not a patient assessment)',
-  experimental_webcam: 'Experimental webcam model (test, not a patient assessment)',
+  experimental_webcam: 'Experimental webcam estimate (MotionBERT) — test, not a patient assessment',
 };
 
 export const LIMITED_NOTE =

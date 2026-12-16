@@ -13,6 +13,7 @@ deployed to the hosted project.
 | `20261213130000_mira2_face_enrollment.sql` | `patient_face_enrollments` (AES-GCM ciphertext + IV only; no table grants to anyone); `face_enrollment_consent/status/withdraw/store/participants` |
 | `20261213140000_mira2_navigation_requests.sql` | `navigation_requests` (simulated); `navigation_call/cancel/pending/update` |
 | `20261213150000_mira2_exercise_attempts_final.sql` | an exercise completes only with every set attempt finalized; skip abandons open attempts |
+| `20261216200000_mira2_staff_alerts.sql` | `staff_alerts` (kind only, never a transcript; RLS: linked therapist / group owner read, patients nothing); robot `raise_staff_alert`, `acknowledge_staff_alert_robot` (service_role); therapist `get_my_staff_alerts`, `acknowledge_staff_alert` (authenticated). pgTAP `mira2_staff_alerts.test.sql` (26) |
 | `20261215100000_mira2_face_enrollment_lifecycle.sql` | enrollment **before rehabilitation**: the patient QR-linked to a robot is its participant (slot A) while no lobby/group is live; `store` refuses `already_enrolled`; therapist `face_enrollment_reenroll` (active → consented, template wiped, consent kept); robot `status` for its participants; append-only `patient_face_enrollment_events` audit trail |
 
 All RPCs are `security definer`, `search_path = ''`, `service_role` only, take the
@@ -119,6 +120,7 @@ All replies are the SQL body unchanged plus `correlation_id`. Refusals: HTTP 400
 * `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode}` → `{ok, already, attempt_id, attempt_number, set_number, camera_source, assessment_mode}`; codes `attempt_in_progress, set_already_completed, set_already_scored, too_many_attempts (>10)`.
 * `finalize_set_attempt {attempt_id, outcome, actual_reps?, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` → `{ok, already, attempt_id, outcome, accepted_bouts, rejected_bouts}`; idempotent: the first result wins.
 * `record_bout_score {…, set_attempt_id?}` → `{ok, already, status}`.
+* `raise_staff_alert {kind: pain|dizziness|discomfort|other, session_id?, group_session_id?}` → `{ok, alert_id}` (`session_not_available`; any other field, e.g. a transcript, → 400 `invalid_request`); `acknowledge_staff_alert {alert_id}` → `{ok}` (`alert_not_found`).
 
 ## Security notes
 

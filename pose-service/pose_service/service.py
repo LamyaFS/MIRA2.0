@@ -351,6 +351,13 @@ class CameraService:
         if source is None:
             return {"depth": False, "exerciseRecognition": False, "scoring": False, "repCounting": []}
         depth = self._depth(source)
+        experiment = getattr(self.hub, "experiment", None)
+        if not depth and source == "webcam" and experiment is not None and experiment.enabled:
+            # EXPERIMENTAL webcam mode: lifted 3-D estimate (MotionBERT); never a depth camera.
+            from .lifting import EXPERIMENTAL_LABEL  # noqa: PLC0415
+
+            return {"depth": False, "exerciseRecognition": True, "scoring": self.scoring,
+                    "repCounting": list(EXERCISES), "experimental": True, "label": EXPERIMENTAL_LABEL}
         return {"depth": depth, "exerciseRecognition": depth, "scoring": depth and self.scoring,
                 "repCounting": list(EXERCISES if depth else REP_EXERCISES_2D)}
 

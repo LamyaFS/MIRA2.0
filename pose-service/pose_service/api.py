@@ -107,7 +107,19 @@ class Control:
             return self.hub.status()
         if path == "/v1/replay":
             return self._replay_view()
+        if path == "/v1/experimental":
+            return self.experimental_view()
         return None
+
+    def experimental_view(self) -> dict:
+        """EXPERIMENTAL webcam mode: state + the offline evaluation's per-exercise reliability
+        (aggregates only, evaluation/webcam3d/results/summary.json)."""
+        from .lifting import reliability  # noqa: PLC0415
+
+        e = self.hub.experiment
+        return {**reliability(), "loaded": e is not None, "enabled": bool(e is not None and e.enabled),
+                "active": self.hub.experimental_active(),
+                "liftMs": e.worker.stats.get("liftMs") if e is not None and e.worker is not None else None}
 
     def _replay_view(self) -> dict:
         if self.deck is None or not self.deck.sources():
@@ -205,6 +217,17 @@ class Control:
             return 200, {"ok": True}
         if path == "/v1/verify":
             return self._verify(body)
+        if path == "/v1/experimental":
+            # Staff switch (kiosk, admin PIN): the experimental webcam mode for this session.
+            _keys(body, {"enabled"})
+            if not isinstance(body["enabled"], bool):
+                raise _bad()
+            if self.hub.experiment is None:
+                raise HubError(409, "experimental_unavailable")
+            if self.hub.any_set_active():
+                raise HubError(409, "set_active")
+            self.hub.set_experimental(body["enabled"])
+            return 200, self.experimental_view()
         raise HubError(404, "not_found")
 
     def _participants(self, body: dict) -> tuple[int, dict]:

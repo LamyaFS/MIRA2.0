@@ -7,6 +7,8 @@
 //   action: start_exercise | complete_exercise | skip_exercise | complete_session | end_session
 //   MIRA2: { action: "start_set_attempt", session_id, sequence_number, set_number, camera_source, assessment_mode,
 //            test_label? }   (test_label: replay / experimental tests only, docs/mira2/replay.md)
+//          { action: "raise_staff_alert", kind: pain|dizziness|discomfort|other, session_id?, group_session_id? }
+//          { action: "acknowledge_staff_alert", alert_id }   (remote staff alerts; never a transcript)
 //          { action: "finalize_set_attempt", attempt_id, outcome, actual_reps?, predicted_exercise?, confidence?,
 //            expected_probability?, margin?, score_unavailable_reason? }   (idempotent)
 //          record_bout_score also takes set_attempt_id (bout provisional until finalize)
@@ -47,6 +49,7 @@ import {
   validateKioskRequest,
   validateStartAttempt,
 } from "./validate.ts";
+import { ACKNOWLEDGE_STAFF_ALERT, RAISE_STAFF_ALERT, STAFF_ALERT_KEYS, validateStaffAlert } from "./staffAlert.ts";
 
 const ALLOWED_KEYS = [
   ...new Set([
@@ -58,6 +61,7 @@ const ALLOWED_KEYS = [
     ...BOUT_SCORE_KEYS,
     ...START_ATTEMPT_KEYS,
     ...FINALIZE_ATTEMPT_KEYS,
+    ...STAFF_ALERT_KEYS,
   ]),
 ];
 
@@ -94,6 +98,8 @@ const CODE_RESPONSES: Record<string, { status: number; message: string }> = {
   set_already_scored: { status: 409, message: "This set was already scored without verification." },
   too_many_attempts: { status: 409, message: "Too many attempts for this set." },
   invalid_outcome: { status: 400, message: "This outcome is not possible for this assessment." },
+  // remote staff alerts
+  alert_not_found: { status: 404, message: "This alert is not available on this MIRA device." },
 };
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -160,6 +166,36 @@ Deno.serve(async (req: Request): Promise<Response> => {
         ...(typeof result.status === "string" ? { status: result.status } : {}),
         correlation_id: correlationId,
       });
+    }
+
+    // MIRA2: remote staff alert (red-flag banner) raised / acknowledged by the robot.
+    // Only a fixed kind is stored, never a transcript.
+    if (body.action === RAISE_STAFF_ALERT || body.action === ACKNOWLEDGE_STAFF_ALERT) {
+      const v = validateStaffAlert(body);
+      if (!v.ok) {
+        const mapped = CODE_RESPONSES.invalid_request;
+        return jsonResponse(mapped.status, { ok: false, error: mapped.message, code: v.code, correlation_id: correlationId });
+      }
+      const r = v.request;
+      const { data, error } = r.action === RAISE_STAFF_ALERT
+        ? await admin.rpc("raise_staff_alert", {
+          p_caller_profile_id: caller.id, p_session_id: r.sessionId, p_group_session_id: r.groupSessionId, p_kind: r.kind,
+        })
+        : await admin.rpc("acknowledge_staff_alert_robot", { p_caller_profile_id: caller.id, p_alert_id: r.alertId });
+      if (error) {
+        logEvent("error", correlationId, "kiosk_staff_alert", { action: r.action, code: error.code ?? null });
+        return errorResponse(500, GENERIC_ERROR, correlationId);
+      }
+      const result = parseRpcResult(data);
+      if (!result) return errorResponse(500, GENERIC_ERROR, correlationId);
+      if (!result.ok) {
+        const mapped = CODE_RESPONSES[result.code] ?? { status: 409, message: GENERIC_ERROR };
+        return jsonResponse(mapped.status, { ok: false, error: mapped.message, code: result.code, correlation_id: correlationId });
+      }
+      const raw = data as Record<string, unknown>;
+      logEvent("info", correlationId, "kiosk_staff_alert", { action: r.action, kind: r.action === RAISE_STAFF_ALERT ? r.kind : null });
+      return jsonResponse(200, { ok: true, ...(typeof raw.alert_id === "string" ? { alert_id: raw.alert_id } : {}),
+        correlation_id: correlationId });
     }
 
     // MIRA2: start / finalize a set attempt (exercise verification).

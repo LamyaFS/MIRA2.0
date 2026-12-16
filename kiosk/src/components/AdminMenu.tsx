@@ -13,6 +13,7 @@ import type { PoseClient } from '../mira2/poseClient';
 import { loadNetworkAgent } from '../network/agent';
 import type { AdminSession, NetworkAgent } from '../network/types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ExperimentalPanel } from './ExperimentalPanel';
 import { Icon } from './Icon';
 import { PinPrompt } from './PinPrompt';
 import { ReplayPanel } from './ReplayPanel';
@@ -31,7 +32,9 @@ type View =
   | 'unlinking'
   | 'unlink-failed'
   | 'pin-replay'
-  | 'replay';
+  | 'replay'
+  | 'pin-experimental'
+  | 'experimental';
 
 type UnlinkResult = { ok: true } | { ok: false; message: string };
 
@@ -142,6 +145,11 @@ export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = nu
                     <Icon name="eye" /> Testing: replay <Icon name="lock" className="admin-item-lock" />
                   </button>
                 ) : null}
+                {canReplay ? (
+                  <button className="btn btn-outline admin-item" onClick={() => setView('pin-experimental')}>
+                    <Icon name="eye" /> Experimental webcam mode <Icon name="lock" className="admin-item-lock" />
+                  </button>
+                ) : null}
                 {canSignOut ? (
                   <button className="btn btn-outline admin-item" onClick={() => setView('pin-signout')}>
                     <Icon name="xCircle" /> Sign out this kiosk <Icon name="lock" className="admin-item-lock" />
@@ -208,6 +216,25 @@ export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = nu
           ) : null}
 
           {view === 'replay' && canReplay && replayPose ? <ReplayPanel pose={replayPose} onClose={close} /> : null}
+
+          {view === 'pin-experimental' && canReplay ? (
+            <PinPrompt
+              agent={agent}
+              purpose="Experimental webcam mode"
+              onCancel={close}
+              onUnlocked={(unlocked) => {
+                if (agent) void agent.lock(unlocked).catch(() => undefined);
+                setView('experimental');
+              }}
+              devBypass={
+                import.meta.env.DEV
+                  ? { label: 'Open without PIN (development build only)', onUse: () => setView('experimental') }
+                  : undefined
+              }
+            />
+          ) : null}
+
+          {view === 'experimental' && canReplay && replayPose ? <ExperimentalPanel pose={replayPose} onClose={close} /> : null}
 
           {view === 'confirm-unlink' && canUnlink ? (
             <ConfirmDialog

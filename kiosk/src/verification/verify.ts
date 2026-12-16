@@ -16,7 +16,7 @@
 // current are ignored; duplicate taps start nothing.
 
 import { isFiniteNumber, isRecord } from '../mira2/poseClient.ts';
-import { verifiesSets, type AssessmentMode, type CameraSourceId } from '../camera/cameras.ts';
+import { EXPERIMENTAL_TEST_LABEL, verifiesSets, type AssessmentMode, type CameraSourceId } from '../camera/cameras.ts';
 import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
 
 export const VERIFY_OUTCOMES = ['verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking'] as const;
@@ -85,7 +85,18 @@ export interface ReviewMessage {
   text: string;
 }
 
-export function reviewMessage(outcome: ReviewOutcome, expected: string, predicted: ExerciseCode | null): ReviewMessage {
+export function reviewMessage(
+  outcome: ReviewOutcome,
+  expected: string,
+  predicted: ExerciseCode | null,
+  mode?: AssessmentMode,
+): ReviewMessage {
+  const message = reviewMessageCore(outcome, expected, predicted);
+  // EXPERIMENTAL webcam mode: the check is an experimental estimate, and says so.
+  return mode === 'experimental_webcam' ? { ...message, text: `${message.text} (Experimental estimate from the laptop camera.)` } : message;
+}
+
+function reviewMessageCore(outcome: ReviewOutcome, expected: string, predicted: ExerciseCode | null): ReviewMessage {
   const expectedName = isCode(expected) ? ACTIVITY_NAMES[expected] : 'this exercise';
   if (outcome === 'wrong_exercise') {
     const did = predicted && predicted !== expected ? ACTIVITY_NAMES[predicted] : 'a different movement';
@@ -290,6 +301,7 @@ export function startAttemptBody(input: {
     camera_source: input.cameraSource,
     assessment_mode: input.mode,
     ...(input.mode === 'replay' && input.testLabel ? { test_label: input.testLabel } : {}),
+    ...(input.mode === 'experimental_webcam' ? { test_label: EXPERIMENTAL_TEST_LABEL } : {}),
   };
 }
 

@@ -8,6 +8,8 @@ import { soundsLikeOwnSpeech } from './echo';
 import { exactCommand, matchCommand } from './match';
 import { addressedToMira } from './wake';
 import { getPrefs, OFFLINE_PHRASE, onPrefs, postVoiceState, setPrefs, STAFF_ALERT_TEXT, type VoicePrefs } from './prefs';
+import { invoke } from '../services/kiosk';
+import { createStaffAlerts } from './staffAlert';
 import {
   activeCommands,
   assistantSettings,
@@ -33,6 +35,8 @@ type Toast = { label: string; text: string; tone: 'hit' | 'miss' | 'mira'; at: n
 type Rest = { reply: string; urgent: boolean; onResume?: () => void; end?: VoiceCommand };
 // MIRA 2.0: screens where no patient is in a session; the conversation memory starts again after them.
 const NO_PATIENT = /idle|welcome/i;
+// Remote staff alerts (kiosk-session): fire-and-forget, never blocks speech or the session.
+const staffAlerts = createStaffAlerts((body) => invoke('kiosk-session', body, 10_000));
 const newConversation = () => `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
@@ -83,8 +87,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // The microphone setting is enforced by the voice service; sent again whenever it comes back online.
   useEffect(() => {
     if (!config.enabled || !online) return;
-    void postVoiceState(config.url, { micEnabled: prefs.micOn });
-  }, [config, online, prefs.micOn]);
+    // The language routes speech recognition (Arabic: the multilingual Whisper, if installed).
+    void postVoiceState(config.url, { micEnabled: prefs.micOn, language: prefs.language });
+  }, [config, online, prefs.micOn, prefs.language]);
 
   useEffect(() => {
     if (!config.enabled) return;
@@ -160,7 +165,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             setToast({ label: 'MIRA', text: OFFLINE_PHRASE[language], tone: 'mira', at: Date.now(), ms: REPLY_TOAST_MS });
             return;
           }
-          if (answer.alert) setStaffAlert(STAFF_ALERT_TEXT[answer.language]);
+          if (answer.alert) {
+            setStaffAlert(STAFF_ALERT_TEXT[answer.language]);
+            staffAlerts.raise(event.text); // only the kind leaves the robot, never the text
+          }
           if (answer.kind === 'command') {
             const command = activeCommands(entries.current.values()).find((c) => c.id === answer.command);
             if (!command) return;
@@ -263,7 +271,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       {staffAlert ? (
         <div className="staff-alert" role="alert">
           <span>{staffAlert}</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStaffAlert(null)}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+              setStaffAlert(null);
+              staffAlerts.acknowledge();
+            }}>
             Staff checked
           </button>
         </div>

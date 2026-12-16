@@ -35,6 +35,8 @@ test('the voice service is told about the microphone and speaking state', async 
   assert.equal(calls[0]?.url, 'http://127.0.0.1:8767/v1/voice/state');
   assert.equal(calls[0]?.body, '{"micEnabled":false}');
   assert.equal(calls[0]?.headers['X-MIRA-Agent'], '1');
+  await postVoiceState('http://127.0.0.1:8767', { micEnabled: true, language: 'ar' }, fake);
+  assert.equal(calls[1]?.body, '{"micEnabled":true,"language":"ar"}');
   const broken = (async () => {
     throw new Error('offline');
   }) as typeof fetch;

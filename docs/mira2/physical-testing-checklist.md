@@ -73,6 +73,26 @@ Two / Three created on 2026-12-14; not in the seed), the demo therapist.
 | A4.10 | Therapist app: each patient's results separate and correct | |
 | A4.11 | Three patients: record floor spacing, whether all fit in view with whole bodies, face-recognition distance, `frames/s` | |
 
+### A3x. EXPERIMENTAL webcam mode (laptop camera, MotionBERT; ON by default)
+
+Record what was actually performed next to what MIRA reported. These are experimental
+estimates; never mark a row passed without doing it.
+
+| # | Check | Result |
+|---|---|---|
+| A3x.1 | Dashboard shows the permanent purple banner "EXPERIMENTAL — webcam 3-D estimate; not a clinical assessment" while the laptop camera runs | |
+| A3x.2 | E1 Arm lift, 2×5: counted reps vs performed; recognition per bout ("Recognised (experimental estimate)") vs E1; score shown with "experimental estimate" | |
+| A3x.3 | E2 Lateral trunk tilt, 2×5: counted vs performed; recognition; score | |
+| A3x.4 | E3 Trunk rotation, 2×5: counted vs performed (lifted counter); recognition; score | |
+| A3x.5 | E4 Pelvic rotation, 2×5: counted vs performed (lifted counter); recognition; score | |
+| A3x.6 | E5 Squat, 2×5: counted vs performed (lifted counter); recognition (offline recall only 21 %: expect "uncertain"/other); score | |
+| A3x.7 | Do E1 while E5 is on screen: what does the set check say (wrong exercise / uncertain)? | |
+| A3x.8 | Therapist app: the session is under "Test / experimental", labelled "Experimental webcam estimate (MotionBERT)" with per-exercise reliability notes; patient app does NOT show it; averages unchanged | |
+| A3x.9 | Group of 2 with the webcam: no scores on the shared screen; each member's session is a test session | |
+| A3x.10 | Admin menu → "Experimental webcam mode" (PIN): turn off → banner gone, webcam back to limited (E3/E4 manual, E5 2-D counter); next session it is ON again | |
+| A3x.11 | Pose `/v1/health` fps with the mode on vs off (`[experimental] webcam_lifting = false`, restart): within 1 fps; record `GET /v1/experimental` `liftMs` | |
+| A3x.12 | Mirror check passes with the laptop camera (left/right labels); if "labels_swapped", set `swap_left_right` and repeat A3x.4 | |
+
 ### A5. Phone app and navigation
 
 | # | Check | Result |
@@ -97,6 +117,9 @@ Two / Three created on 2026-12-14; not in the seed), the demo therapist.
 | A6.10 | Stop llama-server: "MIRA, hello" gives the offline phrase; exact commands still work | |
 | A6.11 | Pose `frames/s` during a session with voice on stays within 1 fps of voice off | |
 | A6.12 | EN/AR switch: Arabic fixed phrases and captions (spoken only if an Arabic voice is installed) | |
+| A6.13 | Arabic speech (dashboard on AR, whisper-server 8771 running): a person says a few Arabic sentences (e.g. "كم تكرار بقي", "أشعر بدوخة"); the heard text is Arabic and the reply/red flag is right. Untested so far: no Arabic voice on the laptop to simulate it | |
+| A6.14 | Remote staff alert: during an individual session say "MIRA, I feel dizzy": the dashboard banner appears AND within 15 s the therapist's phone Home shows "<patient>: reported dizziness" (in a group session: "Group "<name>": ...", no patient name). Nothing of what was said appears on the phone | |
+| A6.15 | Acknowledge: "Staff checked" on the dashboard removes the alert from the phone within 15 s; raise another and tap "Checked" on the phone: it disappears there (the dashboard banner is cleared by staff in the room). Unplug the network while raising: speech and the session carry on; the alert arrives after reconnecting (retries for ~17 s) | |
 
 ## Session B — Kinect v2 (about 90 minutes; needs the Kinect on USB 3.0)
 

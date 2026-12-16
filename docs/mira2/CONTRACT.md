@@ -67,6 +67,31 @@ marked interrupted).
 Refused with `409 {"code":"set_active"}` while any slot has an active set.
 Switching clears all tracks, identities, buffers and visibility.
 
+### Experimental webcam mode (MotionBERT; docs/mira2/webcam3d-evaluation.md)
+
+With the webcam active and MotionBERT-Lite loaded (`[experimental] webcam_lifting = true`,
+the default), the webcam capabilities are
+`{"depth":false,"exerciseRecognition":true,"scoring":<scorer loaded>,"repCounting":["E1".."E5"],
+"experimental":true,"label":"Experimental webcam estimate (MotionBERT)"}`. `depth` stays
+false: the lifted skeleton is an estimate, never a depth measurement. Without MotionBERT (or
+switched off) the webcam capabilities are unchanged (limited mode). Kinect and replay
+capabilities never carry `experimental`.
+
+Every bout/check reply (`GET /v1/bout|check/...`) and every `POST /v1/verify` reply for an
+experimental set adds `"experimental":true,"label":"Experimental webcam estimate (MotionBERT)"`.
+The kiosk saves such sets with `assessment_mode = 'experimental_webcam'`,
+`camera_source = 'webcam'`, `test_label = 'webcam/motionbert-lite'` (a TEST session: hidden
+from the patient and from averages, migration 20261216100000). `/v1/health` adds
+`"experimental":true|false` (mode active now).
+
+`GET /v1/experimental` → `{"v":1,"label":...,"loaded":bool,"enabled":bool,"active":bool,
+"liftMs":number|null,"available":bool,"recognitionAccuracy":{...},"exercises":{"E1":{
+"recognitionRecall","recognitionPrecision","recognitionRecallGenuine3d","scoreMae",
+"scoreMaeGenuine3d","scoreBiasVsGenuine3d"},...}}` (aggregates of the offline evaluation only).
+`POST /v1/experimental {"enabled":bool}` (staff, kiosk admin PIN): off/on for the current
+session; a new session (`POST /v1/participants` with a new `sessionKey`) turns it on again.
+`409 experimental_unavailable` (not loaded), `409 set_active`.
+
 ### Replay (TESTING only; docs/mira2/replay.md)
 
 Listed in `sources` only when configured, with `"testing":true`:
@@ -266,6 +291,16 @@ or group — the patient QR-linked to it (`device_patient_links`, slot `A`,
 `session_id` = that patient's open session on this robot or `null`). This is
 what allows face enrollment at MIRA before any rehabilitation session.
 
+* `staff_alerts` (`20261216200000_mira2_staff_alerts.sql`) — red-flag alerts raised by the
+  robot's assistant: `device_id`, `patient_id` (null for a group alert), `rehab_session_id`,
+  `group_session_id`, `kind` (`pain`|`dizziness`|`discomfort`|`other`, **no free text, no
+  transcript**), `created_at`, `acknowledged_at`, `acknowledged_by`. Insert only through
+  `raise_staff_alert` (service_role; the robot's own device and an active session / open
+  group on it; a session in a group gives a group alert). SELECT (RLS): the patient's
+  active linked therapist or the group's owner; patients nothing. Therapist RPCs
+  (authenticated): `get_my_staff_alerts()` (open alerts with patient / group / robot name,
+  newest 50) and `acknowledge_staff_alert(p_alert_id)`; robot `acknowledge_staff_alert_robot`.
+
 Changes to existing tables:
 
 * `rehab_sessions.group_session_id` (nullable). The "one active session per
@@ -290,7 +325,7 @@ All use the existing `_shared` auth, JSON and logging helpers.
 | `face-enrollment` (new) | therapist | `consent {patient_id}`, `status {patient_id}`, `reenroll {patient_id}` (authorizes a new capture: wipes the template, keeps consent; `no_consent` if none; idempotent `already:true`), `withdraw {patient_id}` (wipes ciphertext) |
 | `face-enrollment` | robot | `store {patient_id, embedding, quality, model_version}` → `{status:"active", consented_at, enrolled_at, model_version}` (patient must be a current participant with consent; `already_enrolled` if a template exists — needs therapist `reenroll`), `status {patient_id}` → `{status, consented_at, enrolled_at, model_version, withdrawn_at}` (its current participants only, else `not_participant`), `participants` → embeddings of the current participants only; a template stored mid-session is returned at once |
 | `face-enrollment` | patient | `status`, `withdraw` (own) |
-| `kiosk-session` (extended) | robot | new `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode, test_label?}` → `{attempt_id, attempt_number}`; `finalize_set_attempt {attempt_id, outcome, actual_reps, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` (idempotent; accepts or rejects that attempt's provisional bouts in one transaction); `record_bout_score` gains `set_attempt_id` |
+| `kiosk-session` (extended) | robot | new `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode, test_label?}` → `{attempt_id, attempt_number}`; `finalize_set_attempt {attempt_id, outcome, actual_reps, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` (idempotent; accepts or rejects that attempt's provisional bouts in one transaction); `record_bout_score` gains `set_attempt_id`; `raise_staff_alert {kind, session_id?, group_session_id?}` → `{ok, alert_id}` and `acknowledge_staff_alert {alert_id}` → `{ok}` (remote staff alerts; `alert_not_found`) |
 | `navigation-request` (new) | patient | `call {location_label}`, `cancel` |
 | `navigation-request` | robot | `pending`, `mark_arrived {id}` (simulated), `complete {id}` |
 
@@ -311,7 +346,7 @@ functions: `invalid_request`, `invalid_qr`, `rate_limited`, `token_collision`,
 `exercise_not_active`, `attempt_required`, `attempt_in_progress`,
 `attempt_not_found`, `too_many_attempts`, `invalid_outcome`, `invalid_score`,
 `set_already_scored`, `set_already_completed`, `invalid_location`,
-`request_not_found`, `request_closed`, `not_simulated`.
+`request_not_found`, `request_closed`, `not_simulated`, `alert_not_found`.
 
 ## 5. Feature flags (dashboard `.env`)
 

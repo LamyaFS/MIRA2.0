@@ -78,6 +78,31 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
 * The mirror check has not been run with the Kinect SDK image; `flip_x` /
   `swap_left_right` may differ from the Jetson.
 
+## Experimental webcam mode (`lifting.py`; ON by default)
+
+The laptop webcam has no depth. When MotionBERT-Lite loads (pinned checkpoint SHA-256
+`9811155371db…148f`, code commit `705d3a9`, checked BEFORE `torch.load(weights_only=True)`),
+the webcam runs exercise recognition, MIRA15 scoring and E1–E5 counting on a lifted 3-D
+**estimate**, labelled "Experimental webcam estimate (MotionBERT)" everywhere:
+
+* Camera thread: only appends each routed slot's 2-D keypoints (confidence below
+  `keypoint_conf` = 0; `swap_left_right` applied) to an in-memory history (600 s). No
+  model work in the camera loop.
+* Lifting thread (`LiveLifter`): every 0.4 s lifts the newest `window_frames` (81, 30 Hz
+  grid) per slot and feeds the E3/E4/E5 counters; if a pass is slow, the next pass simply
+  lifts the newest window (older work is dropped). E1/E2 keep the 2-D image counters
+  (decided on KIMORE, see webcam3d-evaluation.md "Live experimental mode").
+* Bouts and set verification re-lift the whole interval from the 2-D history in one pass
+  (243-frame clips, flip averaged), then use the same skeleton-level inputs as the replay:
+  joints in the service convention for the activity model, `PoseFrame.mira15 = Lifted` for
+  MIRA15. Never the depth lift; estimated z is never written as depth.
+* Results carry `experimental: true` + the label; the kiosk saves them as
+  `experimental_webcam` test sessions. Kinect and replay paths are unchanged.
+* MotionBERT missing or wrong: one warning line, webcam = limited mode, service starts.
+
+`[experimental]` keys: `webcam_lifting` (true), `window_frames` (81; 27–243), `device`
+(auto | cpu | cuda[:N]), `motionbert_dir` (default `<repo>/models/motionbert`).
+
 ## Tracking and identity
 
 * `model.track(persist=True, tracker="bytetrack.yaml")`, ultralytics' defaults

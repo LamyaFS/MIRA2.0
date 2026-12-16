@@ -1211,3 +1211,6 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .replay-id { font-family: ui-monospace, monospace; }
 .replay-desc { color: var(--muted); }
 .replay-loop { display: flex; gap: 0.5rem; align-items: center; font-size: max(13px, 1.3rem); }
+/* EXPERIMENTAL webcam mode (docs/mira2/webcam3d-evaluation.md) */
+.experimental-banner { background: #581c87; }
+.experimental-tag { margin: 0.2rem 0 0.6rem; padding: 0.4rem 0.8rem; border-radius: var(--radius-sm); background: #f3e8ff; color: #581c87; font-weight: 700; font-size: max(13px, 1.3rem); }

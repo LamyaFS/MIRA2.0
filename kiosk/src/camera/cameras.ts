@@ -13,6 +13,11 @@
 //   through the real models. Listed by the service with testing = true, chosen
 //   only from the staff "Testing: replay" panel (never on the camera card), and
 //   their sets are saved as assessment mode "replay", never as a patient's.
+// * EXPERIMENTAL webcam mode (capabilities.experimental, docs/mira2/webcam3d-evaluation.md):
+//   the service lifts the webcam's 2-D keypoints to a 3-D ESTIMATE (MotionBERT) and runs
+//   recognition, scoring and counting for E1-E5 on it. Sets are saved as assessment mode
+//   "experimental_webcam" (a TEST session, hidden from the patient and from averages) and
+//   every text says "experimental estimate". Staff can switch it off for a session.
 
 import { isFiniteNumber, isRecord, type PoseClient } from '../mira2/poseClient.ts';
 import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
@@ -41,6 +46,7 @@ export interface CameraCapabilities {
   exerciseRecognition: boolean;
   scoring: boolean;
   repCounting: ExerciseCode[];
+  experimental: boolean; // webcam + MotionBERT 3-D estimate (never a depth camera)
 }
 
 export interface CameraStatus {
@@ -72,6 +78,9 @@ export function parseCameras(value: unknown): CameraStatus | null {
   const c = value.capabilities;
   if (!isRecord(c) || typeof c.depth !== 'boolean' || typeof c.exerciseRecognition !== 'boolean' || typeof c.scoring !== 'boolean') return null;
   if (!Array.isArray(c.repCounting) || !c.repCounting.every((code) => (EXERCISE_CODES as readonly unknown[]).includes(code))) return null;
+  if (c.experimental !== undefined && typeof c.experimental !== 'boolean') return null;
+  // Only the webcam can be experimental; it never claims depth.
+  const experimental = c.experimental === true && value.active === 'webcam' && c.depth === false;
   return {
     active: value.active,
     state: value.state as CameraState,
@@ -82,6 +91,7 @@ export function parseCameras(value: unknown): CameraStatus | null {
       exerciseRecognition: c.exerciseRecognition,
       scoring: c.scoring,
       repCounting: [...new Set(c.repCounting as ExerciseCode[])],
+      experimental,
     },
   };
 }
@@ -116,6 +126,9 @@ export function capabilityText(status: Pick<CameraStatus, 'active' | 'capabiliti
   if (isReplaySource(status.active)) {
     return 'REPLAY — recorded Kinect data, not a live patient. Results are saved as a test, never as a patient assessment.';
   }
+  if (status.active === 'webcam' && c.experimental) {
+    return `${EXPERIMENTAL_BANNER}. Recognition, scores and webcam counting are experimental estimates, saved as a test.`;
+  }
   if (status.active === 'webcam' || !c.depth) {
     return 'Laptop camera: movement scores and exercise recognition are not available. Repetitions are counted by camera only for some exercises.';
   }
@@ -130,18 +143,27 @@ export function capabilityText(status: Pick<CameraStatus, 'active' | 'capabiliti
 // 'full': depth + recognition (sets are verified); 'limited': RGB only (no
 // recognition, no scores; finalized as unverified_manual / no_depth);
 // 'manual': no camera information at all; 'replay': recorded Kinect data
-// through the real models (verified like 'full', saved as a TEST).
-export type AssessmentMode = 'full' | 'limited' | 'manual' | 'replay';
+// through the real models (verified like 'full', saved as a TEST);
+// 'experimental_webcam': webcam + MotionBERT 3-D estimate (verified, saved as a TEST).
+export type AssessmentMode = 'full' | 'limited' | 'manual' | 'replay' | 'experimental_webcam';
+export const EXPERIMENTAL_BANNER = 'EXPERIMENTAL — webcam 3-D estimate; not a clinical assessment';
+export const EXPERIMENTAL_LABEL = 'Experimental webcam estimate';
+// test_label of experimental sets (set_attempts.test_label: no spaces allowed).
+export const EXPERIMENTAL_TEST_LABEL = 'webcam/motionbert-lite';
 
 export function assessmentMode(status: CameraStatus | null): AssessmentMode {
   if (!status || status.state !== 'running' || status.active === null) return 'manual';
   const recognition = status.capabilities.depth && status.capabilities.exerciseRecognition;
   if (isReplaySource(status.active)) return recognition ? 'replay' : 'manual';
+  if (status.active === 'webcam' && status.capabilities.experimental && status.capabilities.exerciseRecognition) {
+    return 'experimental_webcam';
+  }
   return recognition ? 'full' : 'limited';
 }
 
 // Modes whose sets go through exercise recognition (/v1/verify).
-export const verifiesSets = (mode: AssessmentMode): boolean => mode === 'full' || mode === 'replay';
+export const verifiesSets = (mode: AssessmentMode): boolean =>
+  mode === 'full' || mode === 'replay' || mode === 'experimental_webcam';
 
 export function cameraCounts(status: CameraStatus | null, code: string): boolean {
   return status !== null && status.state === 'running' && (status.capabilities.repCounting as string[]).includes(code);

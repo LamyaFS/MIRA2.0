@@ -302,7 +302,9 @@ class Mira2Voice(unittest.TestCase):
             conn.close()
             return r.status, json.loads(payload) if payload else None
 
-        self.assertEqual(post({"speaking": True}), (200, {"micEnabled": True, "muted": True}))
+        self.assertEqual(post({"speaking": True}), (200, {"micEnabled": True, "muted": True, "language": "en"}))
+        self.assertEqual(post({"language": "ar"})[1]["language"], "ar")
+        self.assertEqual(post({"language": "fr"})[0], 400)
         self.assertEqual(post({"micEnabled": False, "speaking": False})[1]["micEnabled"], False)
         self.assertEqual(post({"micEnabled": "no"})[0], 400)
         self.assertEqual(post({"other": True})[0], 400)

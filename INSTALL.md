@@ -45,6 +45,25 @@ with a different hash is refused.
 For the MIRA15 folder layout, see `docs/mira2/pose-service.md`, section "MIRA15
 installation".
 
+**MotionBERT-Lite (EXPERIMENTAL webcam mode, optional).** Without it the laptop camera
+runs in limited mode (one log line; nothing else changes). Layout under
+`models\motionbert\`:
+
+```powershell
+cd C:\Projects\MIRA2\models\motionbert
+git clone https://github.com/Walter0807/MotionBERT.git
+git -C MotionBERT checkout 705d3a95354db8bdb696b3492e47a3b5537174ff   # pinned code commit (Apache-2.0)
+# Checkpoint from the author's Hugging Face mirror (walterzhu/MotionBERT):
+#   checkpoint\pose3d\FT_MB_lite_MB_ft_h36m_global_lite\best_epoch.bin
+Get-FileHash checkpoint\pose3d\FT_MB_lite_MB_ft_h36m_global_lite\best_epoch.bin
+# must be 9811155371DB4CA5D20F31A36A232D41012E12E1333882888A564D741861148F
+```
+
+The pose service checks this SHA-256 before loading and refuses any other file. Settings:
+`[experimental]` in `config.ini` (see `docs/mira2/pose-service.md`); it is ON by default.
+Its results are always labelled "Experimental webcam estimate (MotionBERT)" and saved as
+test sessions (never a patient's assessment).
+
 ## 2. One-time setup
 
 Run these in PowerShell from `C:\Projects\MIRA2`.
@@ -178,6 +197,20 @@ py -3.12 -m venv voice-service\.venv
 voice-service\.venv\Scripts\pip install numpy sounddevice vosk
 copy voice-service\config.example.ini voice-service\config.ini       # fix the two C:/Projects/MIRA2 paths if needed
 copy assistant-service\config.example.ini assistant-service\config.ini
+```
+
+Laptop defaults in `voice-service\config.ini`: `whisper_all = false` (confident commands
+skip Whisper: ~1.3 s instead of ~4 s on this CPU) and `whisper_ar_url =
+http://127.0.0.1:8771/inference` (opt-in Arabic). `setup-voice.ps1` also downloads the
+multilingual `ggml-small-q5_1.bin`; when it is present `start-mira2` starts a second
+whisper-server on port 8771 (`-l ar`), used only while the dashboard is set to AR.
+
+Arabic speech output needs a Windows Arabic voice, which needs **administrator** rights
+(otherwise Arabic replies are captions only). From an elevated PowerShell:
+
+```powershell
+Get-WindowsCapability -Online | Where-Object Name -like 'Language.TextToSpeech~~~ar-*'
+Add-WindowsCapability -Online -Name '<the exact name listed>'
 ```
 
 ## 3. Daily start

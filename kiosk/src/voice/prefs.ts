@@ -70,10 +70,11 @@ export function resetPrefsForTest(): void {
   listeners.clear();
 }
 
-// Tells the voice service whether the microphone is on and whether MIRA is speaking (echo gate).
+// Tells the voice service whether the microphone is on, whether MIRA is speaking (echo gate) and
+// which language the patient speaks (routes Whisper).
 export async function postVoiceState(
   baseUrl: string,
-  state: { micEnabled?: boolean; speaking?: boolean },
+  state: { micEnabled?: boolean; speaking?: boolean; language?: VoiceLanguage },
   fetchImpl: typeof fetch = (...args) => fetch(...args),
 ): Promise<boolean> {
   try {

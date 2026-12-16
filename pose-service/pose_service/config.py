@@ -12,6 +12,7 @@ from .faces import FaceSettings
 from .identity import IdentitySettings
 from .kinect_yolo import CameraSettings
 from .mira15 import Mira15Settings
+from .lifting import ExperimentalSettings
 from .recorder import RecorderSettings
 from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
 from .scoring import DEFAULT_SHA256, ScoringSettings
@@ -52,6 +53,9 @@ class Config:
     # and the Kinect session recorder ([recorder]; off by default).
     replay_kimore_root: str = ""
     recorder: RecorderSettings = field(default_factory=RecorderSettings)
+    # EXPERIMENTAL webcam mode ([experimental]; ON by default): MotionBERT-Lite 3-D lifting of
+    # the webcam's 2-D keypoints (pose_service/lifting.py). Results are labelled experimental.
+    experimental: ExperimentalSettings = field(default_factory=ExperimentalSettings)
 
     @property
     def camera_source(self) -> str | None:
@@ -415,6 +419,23 @@ def _recorder(parser: configparser.ConfigParser) -> RecorderSettings:
                             segment_seconds=float(sec.get("segment_seconds", d.segment_seconds)))
 
 
+def _experimental(parser: configparser.ConfigParser) -> ExperimentalSettings:
+    sec = _section(parser, "experimental", {"webcam_lifting", "window_frames", "device", "motionbert_dir"})
+    d = ExperimentalSettings()
+    on = parser.getboolean("experimental", "webcam_lifting", fallback=d.webcam_lifting) \
+        if parser.has_section("experimental") else d.webcam_lifting
+    window = int(sec.get("window_frames", d.window_frames))
+    if not (27 <= window <= 243):
+        raise ConfigError("[experimental] window_frames must be 27-243")
+    device = sec.get("device", d.device).strip()
+    if device not in ("auto", "cpu", "cuda") and not device.startswith("cuda:"):
+        raise ConfigError("[experimental] device must be auto, cpu or cuda[:N]")
+    directory = sec.get("motionbert_dir", d.motionbert_dir).strip()
+    if directory and not _absolute(directory):
+        raise ConfigError("[experimental] motionbert_dir must be an absolute path")
+    return ExperimentalSettings(webcam_lifting=on, window_frames=window, device=device, motionbert_dir=directory)
+
+
 def load_config(path: str) -> Config:
     parser = configparser.ConfigParser(interpolation=None)
     if not Path(path).is_file():
@@ -448,6 +469,7 @@ def load_config(path: str) -> Config:
                                        .get("idle_motion_fraction", d.idle_motion_fraction)),
             replay_kimore_root=_section(parser, "replay", {"kimore_root"}).get("kimore_root", "").strip(),
             recorder=_recorder(parser),
+            experimental=_experimental(parser),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

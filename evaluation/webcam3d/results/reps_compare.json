@@ -1,0 +1,128 @@
+{
+ "what": "rep counts vs the service counter on the genuine Kinect skeleton (KIMORE TESTING)",
+ "window_frames": 81,
+ "pass_frames": 12,
+ "n": 74,
+ "per_exercise": {
+  "E1": {
+   "n": 15,
+   "genuine_mean_count": 5.07,
+   "2d_clean": {
+    "mean_abs_diff": 0.13,
+    "same_count": 0.867,
+    "mean_count": 5.2
+   },
+   "2d_noisy": {
+    "mean_abs_diff": 0.07,
+    "same_count": 0.933,
+    "mean_count": 5.13
+   },
+   "lifted_clean": {
+    "mean_abs_diff": 0.07,
+    "same_count": 0.933,
+    "mean_count": 5.13
+   },
+   "lifted_noisy": {
+    "mean_abs_diff": 0.0,
+    "same_count": 1.0,
+    "mean_count": 5.07
+   }
+  },
+  "E2": {
+   "n": 15,
+   "genuine_mean_count": 3.67,
+   "2d_clean": {
+    "mean_abs_diff": 0.07,
+    "same_count": 0.933,
+    "mean_count": 3.6
+   },
+   "2d_noisy": {
+    "mean_abs_diff": 0.2,
+    "same_count": 0.8,
+    "mean_count": 3.73
+   },
+   "lifted_clean": {
+    "mean_abs_diff": 0.27,
+    "same_count": 0.733,
+    "mean_count": 3.53
+   },
+   "lifted_noisy": {
+    "mean_abs_diff": 0.2,
+    "same_count": 0.8,
+    "mean_count": 3.6
+   }
+  },
+  "E3": {
+   "n": 15,
+   "genuine_mean_count": 3.73,
+   "2d_clean": {
+    "mean_abs_diff": 3.73,
+    "same_count": 0.133,
+    "mean_count": 0.0
+   },
+   "2d_noisy": {
+    "mean_abs_diff": 3.73,
+    "same_count": 0.133,
+    "mean_count": 0.0
+   },
+   "lifted_clean": {
+    "mean_abs_diff": 2.67,
+    "same_count": 0.267,
+    "mean_count": 2.0
+   },
+   "lifted_noisy": {
+    "mean_abs_diff": 1.87,
+    "same_count": 0.133,
+    "mean_count": 3.2
+   }
+  },
+  "E4": {
+   "n": 15,
+   "genuine_mean_count": 2.67,
+   "2d_clean": {
+    "mean_abs_diff": 2.67,
+    "same_count": 0.267,
+    "mean_count": 0.0
+   },
+   "2d_noisy": {
+    "mean_abs_diff": 2.67,
+    "same_count": 0.267,
+    "mean_count": 0.0
+   },
+   "lifted_clean": {
+    "mean_abs_diff": 2.47,
+    "same_count": 0.267,
+    "mean_count": 2.33
+   },
+   "lifted_noisy": {
+    "mean_abs_diff": 3.33,
+    "same_count": 0.133,
+    "mean_count": 5.47
+   }
+  },
+  "E5": {
+   "n": 14,
+   "genuine_mean_count": 4.43,
+   "2d_clean": {
+    "mean_abs_diff": 3.79,
+    "same_count": 0.071,
+    "mean_count": 0.79
+   },
+   "2d_noisy": {
+    "mean_abs_diff": 3.64,
+    "same_count": 0.143,
+    "mean_count": 0.93
+   },
+   "lifted_clean": {
+    "mean_abs_diff": 3.14,
+    "same_count": 0.214,
+    "mean_count": 1.43
+   },
+   "lifted_noisy": {
+    "mean_abs_diff": 2.79,
+    "same_count": 0.286,
+    "mean_count": 1.64
+   }
+  }
+ }
+}

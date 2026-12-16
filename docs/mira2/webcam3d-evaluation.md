@@ -197,6 +197,39 @@ Simply requiring "|lifted − genuine| MAE within the model's CV MAE" is too wea
 - A live mode would therefore need 27–81-frame windows.
 - MotionBERT was trained at about 50 fps (H36M), and this evaluation used KIMORE's 30 fps. **Behaviour at 7 fps is untested**, which is a real risk for a live mode.
 
+## 6b. Live experimental mode (2026-12-16)
+
+After this evaluation the mode was switched ON as an **experimental** feature, even though
+no exercise passed the gates in section 5. It is labelled "Experimental webcam estimate
+(MotionBERT)" everywhere and kept apart from genuine assessments:
+`assessment_mode = 'experimental_webcam'`, a test session, hidden from the patient and from
+averages. Design: `docs/mira2/pose-service.md` "Experimental webcam mode". The live code
+uses the same mapping, normalisation, pin check and model as this evaluation
+(`pose_service/lifting.py`; `evaluation/webcam3d/lifter.py` now re-exports it).
+`tests/test_experimental_webcam.py::KimoreEndToEnd` checks that the live path gives the
+evaluation's ST-GCN probabilities (within 1e-3) and MIRA15 TS (within 0.2) on KIMORE.
+
+**Repetition counting per exercise** (`reps_compare.py`, results/reps_compare.json; 74
+TESTING recordings). KIMORE has no repetition labels, so the reference is the service's
+own counter on the genuine Kinect 3-D skeleton. Mean |count − reference|, clean / noisy:
+
+| | reference mean count | 2-D image counter | lifted (live worker, 81-frame window, 0.4 s passes) | used live |
+|---|---|---|---|---|
+| E1 | 5.1 | 0.13 / 0.07 | 0.07 / 0.00 | 2-D (tie; already tested live) |
+| E2 | 3.7 | 0.07 / 0.20 | 0.27 / 0.20 | 2-D |
+| E3 | 3.7 | 3.73 / 3.73 (counts nothing) | 2.67 / 1.87 | lifted |
+| E4 | 2.7 | 2.67 / 2.67 (counts nothing) | 2.47 / 3.33 | lifted |
+| E5 | 4.4 | 3.79 / 3.64 | 3.14 / 2.79 | lifted |
+
+E3, E4 and E5 counting is poor either way (the counters undercount on lifted input, and
+noisy E4 overcounts): expect to correct counts by hand. E1/E2 agree closely.
+
+**Performance** (RTX 4070 Laptop, llama-server running): pose service with the mode ON
+7.3 fps, inferMs 30.3–30.6 (unchanged from 7.3 fps / 30.6 ms before the change; the
+webcam limits the rate). GPU memory +200 MiB for the service. MotionBERT: 59 ms per live
+81-frame window with flip averaging (a separate thread, never the camera loop); 295 ms to
+re-lift a 30 s bout. llama-server (127.0.0.1:8769) still answers `/health`.
+
 ## 7. Limitations
 
 1. **The 2-D input is not real webcam input.** It is projected genuine Kinect joints (perfect, or with i.i.d. noise), not YOLO on real video. Real detector errors, motion blur, clothing, lighting and partial views will make results worse.

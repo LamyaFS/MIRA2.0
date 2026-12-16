@@ -1,6 +1,7 @@
 // Therapist Home dashboard. Only factual, derived information: counts,
 // recent sessions, and linked patients who currently have no active exercise
-// plan. No invented alerts or clinical conclusions.
+// plan. No invented alerts or clinical conclusions: the only alerts shown are
+// staff alerts a MIRA robot actually raised (StaffAlertsCard).
 
 import { splitTestSessions } from '@/lib/testSessions';
 import { router } from 'expo-router';
@@ -16,6 +17,7 @@ import { ListItem } from '@/components/ui/ListItem';
 import { ResourceState } from '@/components/ui/ResourceState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StatRow, StatTile } from '@/components/ui/StatTile';
+import { StaffAlertsCard } from '@/components/therapist/StaffAlertsCard';
 import { useTherapistDashboard, useTherapistProfile } from '@/hooks/therapist';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { greetingForTime } from '@/lib/format';
@@ -48,6 +50,8 @@ export default function TherapistHomeScreen() {
           </View>
         )}
       </ResourceState>
+
+      <StaffAlertsCard />
 
       <ResourceState {...dashboard} onRetry={dashboard.reload}>
         {(all) => {

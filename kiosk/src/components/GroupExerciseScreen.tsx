@@ -54,6 +54,7 @@ import { boutWarningText, observeRepetitions, startBouts, WarningGate, type Bout
 import { monitorConfig } from '../monitoring/env';
 import { browserSpeechEngine } from '../speech/spokenGuidance';
 import { useAssistantContext } from '../voice/registry';
+import { useStaffAlertSession } from '../voice/staffAlert';
 import { SpeechQueue } from '../voice/speechQueue';
 import type { KioskSessionExercise } from '../types';
 import { verifierDeps } from '../verification/deps';
@@ -144,6 +145,8 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
     exercisesDone: index - 1,
     exercisesTotal: total,
   });
+  // Remote staff alerts: any member's session identifies the group (recorded as a group alert, no patient).
+  useStaffAlertSession(members[0]?.sessionId);
   // Per-slot recovery state.
   const [paused, setPaused] = useState<Partial<Record<Slot, boolean>>>({});
   const pausedRef = useRef(paused);

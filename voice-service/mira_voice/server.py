@@ -66,7 +66,8 @@ class VoiceHandler(BaseHTTPRequestHandler):
         return self._reply(404, {"code": "not_found"})
 
     def do_POST(self) -> None:
-        """MIRA 2.0: POST /v1/voice/state {"micEnabled"?: bool, "speaking"?: bool} from the dashboard."""
+        """MIRA 2.0: POST /v1/voice/state {"micEnabled"?: bool, "speaking"?: bool, "language"?: "en"|"ar"}
+        from the dashboard."""
         origin = self.headers.get("Origin")
         if (not self._host_ok() or (origin is not None and origin not in self.server.config.allowed_origins)
                 or self.headers.get("X-MIRA-Agent") != "1"):
@@ -80,8 +81,9 @@ class VoiceHandler(BaseHTTPRequestHandler):
             if not 0 < length <= 256:
                 raise ValueError("size")
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            if not isinstance(body, dict) or set(body) - {"micEnabled", "speaking"} or not all(
-                    isinstance(v, bool) for v in body.values()):
+            if not isinstance(body, dict) or set(body) - {"micEnabled", "speaking", "language"} or not all(
+                    isinstance(v, bool) for k, v in body.items() if k != "language") or (
+                    "language" in body and body["language"] not in ("en", "ar")):
                 raise ValueError("fields")
         except ValueError:
             return self._reply(400, {"code": "invalid_request"})
@@ -89,6 +91,8 @@ class VoiceHandler(BaseHTTPRequestHandler):
             self.server.gate.set_mic(body["micEnabled"])
         if "speaking" in body:
             self.server.gate.set_speaking(body["speaking"])
+        if "language" in body:
+            self.server.gate.set_language(body["language"])
         return self._reply(200, self.server.gate.state())
 
     def _refuse(self) -> None:

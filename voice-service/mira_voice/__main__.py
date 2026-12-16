@@ -32,12 +32,17 @@ class Listener:
         self._make = make_recognizer or (lambda: Recognizer(config.model_path, config.sample_rate, phrases,
                                                             config.min_confidence,
                                                             command_confidence=command_confidence,
-                                                            whisper_all=config.whisper_all))
+                                                            whisper_all=config.whisper_all,
+                                                            force_whisper=self._arabic))
         self._chunks = chunks or (lambda: default_chunks(config.device, config.sample_rate))
         self._on_utterance = on_utterance
         self._stop = threading.Event()
         self.listening = False
         self.last_error: str | None = None
+
+    def _arabic(self) -> bool:
+        # Arabic on the dashboard and an Arabic Whisper configured: Vosk (English) is skipped.
+        return bool(self.config.whisper_ar_url) and self.gate.language == "ar"
 
     def run_once(self) -> None:
         recognizer = self._make()
@@ -106,7 +111,9 @@ def main(argv: list[str] | None = None) -> int:
         test_whisper = None
         if config.whisper_url:
             test_whisper = TranscribeWorker(Transcriber(config.whisper_url, config.sample_rate, config.min_audio_ms,
-                                                        config.min_rms), lambda u: listener.deliver(u))
+                                                        config.min_rms, ar_url=config.whisper_ar_url,
+                                                        language_of=lambda: listener.gate.language),
+                                            lambda u: listener.deliver(u))
             test_whisper.start()
         listener = Listener(config, grammar, events,
                             on_utterance=lambda u: print(f"heard: {u.text!r} (confidence {u.confidence:.2f}, "
@@ -121,7 +128,9 @@ def main(argv: list[str] | None = None) -> int:
     whisper = None
     if config.whisper_url:
         whisper = TranscribeWorker(Transcriber(config.whisper_url, config.sample_rate, config.min_audio_ms,
-                                               config.min_rms), lambda u: listener.deliver(u))
+                                               config.min_rms, ar_url=config.whisper_ar_url,
+                                               language_of=lambda: listener.gate.language),
+                                   lambda u: listener.deliver(u))
     listener = Listener(config, grammar, events,
                         # Never log what was said: only its size and source.
                         on_utterance=lambda u: log.info("heard %d words (%.2f, %s)", len(u.text.split()),

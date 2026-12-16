@@ -75,6 +75,7 @@ after(() => {
     delete from public.bout_scores where session_exercise_id in (select id from public.session_exercises where rehab_session_id in (select id from s));
     delete from public.set_attempts where session_exercise_id in (select id from public.session_exercises where rehab_session_id in (select id from s));
     delete from public.navigation_requests where patient_id in (select id from p);
+    delete from public.staff_alerts where device_id in (select id from d);
     delete from public.patient_face_enrollment_events where patient_id in (select id from p);
     delete from public.patient_face_enrollments where patient_id in (select id from p);
     delete from public.robot_lobbies where device_id in (select id from d);
@@ -203,6 +204,36 @@ test("start + kiosk-session set attempt: provisional bout accepted by a verified
     outcome: "wrong_exercise", actual_reps: 1 });
   assert.equal(again.body.already, true);
   assert.equal(again.body.outcome, "verified");
+});
+
+test("kiosk-session staff alert: robot raises (fixed kind only), therapist lists (group alert) and acknowledges, patient sees nothing", async () => {
+  const rpc = async (who, name, args = {}) => {
+    const res = await fetch(`${API}/rest/v1/rpc/${name}`, { method: "POST",
+      headers: { apikey: ANON, Authorization: `Bearer ${tokens[who]}`, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    return { status: res.status, body: await res.json() };
+  };
+  const bad = await fn("kiosk-session", "kiosk", { action: "raise_staff_alert", kind: "pain", session_id: state.sessionA,
+    transcript: "my knee hurts" });
+  assert.equal(bad.status, 400);
+  assert.equal((await fn("kiosk-session", "A", { action: "raise_staff_alert", kind: "pain", session_id: state.sessionA })).body.code, "not_kiosk");
+  const raised = await fn("kiosk-session", "kiosk", { action: "raise_staff_alert", kind: "pain", session_id: state.sessionA });
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  const alertId = raised.body.alert_id;
+  const list = await rpc("therapist", "get_my_staff_alerts");
+  assert.equal(list.status, 200);
+  const mine = list.body.find((a) => a.alert_id === alertId);
+  assert.equal(mine.kind, "pain");
+  // Session A runs in the group: the robot cannot tell who spoke, so it is a group alert (no patient).
+  assert.equal(mine.patient_name, null);
+  assert.equal(mine.group_name, "IT2 group");
+  assert.deepEqual((await rpc("A", "get_my_staff_alerts")).body, [], "patients get no alerts");
+  assert.equal((await rpc("therapist", "acknowledge_staff_alert", { p_alert_id: alertId })).body.ok, true);
+  assert.ok(!(await rpc("therapist", "get_my_staff_alerts")).body.some((a) => a.alert_id === alertId));
+  // The robot's "Staff checked" acknowledges a second alert.
+  const second = await fn("kiosk-session", "kiosk", { action: "raise_staff_alert", kind: "dizziness", session_id: state.sessionA });
+  const ack = await fn("kiosk-session", "kiosk", { action: "acknowledge_staff_alert", alert_id: second.body.alert_id });
+  assert.equal(ack.status, 200, JSON.stringify(ack.body));
+  assert.equal(sql(`select count(*) from public.staff_alerts where id = '${second.body.alert_id}' and acknowledged_at is not null`), "1");
 });
 
 test("navigation-request: call, pending, simulated arrival, complete", async () => {

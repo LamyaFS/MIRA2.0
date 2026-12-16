@@ -1,4 +1,4 @@
-import { testSessionLabel } from '@/lib/testSessions';
+import { experimentalReliabilityNotes, testSessionLabel } from '@/lib/testSessions';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Badge } from '@/components/ui/Badge';
@@ -30,6 +30,8 @@ export function SessionCard({ session, onPress, patientName }: Props) {
     .join(', ');
   const when = sessionDate(session);
   const testLabel = testSessionLabel(session); // TESTING sessions (therapist lists only)
+  const reliability =
+    session.testMode === 'experimental_webcam' ? experimentalReliabilityNotes(session.exercises.map((e) => e.exerciseCode)) : [];
 
   return (
     <Card onPress={onPress} accessibilityLabel={`${patientName ? `${patientName}, ` : ''}Session on ${formatDate(when)}, ${SESSION_STATUS_LABELS[session.status]}`}>
@@ -59,6 +61,11 @@ export function SessionCard({ session, onPress, patientName }: Props) {
           {testLabel}
         </Text>
       ) : null}
+      {reliability.map((note) => (
+        <Text key={note} style={typography.small}>
+          {note}
+        </Text>
+      ))}
     </Card>
   );
 }

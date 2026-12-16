@@ -15,6 +15,7 @@ against a running backend.
 | Where | What |
 |---|---|
 | Patient detail → **Facial Recognition** (`FaceEnrollmentCard`) | Plain explanation (optional; the face is captured at MIRA, not on the phone; no photos on the phone; QR stays the sign-in; supervised identification is the fallback). Status: Not consented / Consent recorded – enroll at MIRA / Enrolled on <date> / Withdrawn. **Record consent**, **Re-enroll face** (deletes the template so MIRA captures again; consent kept) and **Withdraw and delete face data**, each behind a confirmation (`face-enrollment` `status` / `consent` / `reenroll` / `withdraw`). The status refreshes when the screen regains focus and with pull-to-refresh (the face is enrolled at MIRA while the app is elsewhere). |
+| Home → **Staff alerts** (`StaffAlertsCard`) | Open red-flag alerts a MIRA robot raised for the therapist's linked patients or own group sessions ("Sam: reported dizziness · on MIRA · 2 min ago"; group alerts name the group, not a patient). Polled every 15 s and on focus; **Checked** acknowledges (`get_my_staff_alerts`, `acknowledge_staff_alert`). Hidden when there are none. Never shows what was said. |
 | Add Patient → success | A note on how to record face consent later (`create-patient` returns no patient id). |
 | New **Groups** tab (`app/therapist/(tabs)/groups.tsx`) | The therapist's group sessions (Upcoming / Past / All), status and counts (`group-session list`). |
 | Groups → **New group session** (`groups/new.tsx`) | Name; date (Today / Tomorrow / YYYY-MM-DD); 2–3 of the therapist's active patients; a shared plan built with `GroupExerciseEditor` (the prescription editor's presets, limits and "multiples of 5" tip, validated with `validatePrescription`), plus order (move up/down) and remove (`group-session create`). |
@@ -61,6 +62,8 @@ against a running backend.
 * Services: `groupSessions.ts`, `robotLobby.ts`, `faceEnrollment.ts`,
   `navigation.ts`; `boutScores.ts` (`fetchSetAttempts`, attempt columns).
 * Hooks: `src/hooks/groupSessions.ts`.
+* Staff alerts: `src/lib/staffAlerts.ts` (parse + wording, tested), `src/services/staffAlerts.ts`,
+  `src/components/therapist/StaffAlertsCard.tsx`.
 
 ## Tests
 
