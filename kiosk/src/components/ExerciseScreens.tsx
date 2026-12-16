@@ -432,9 +432,9 @@ export function ExecuteScreen({
           if (attemptId && onAttemptBoutResult) await onAttemptBoutResult(bout, result, attemptId);
           else console.warn('MIRA: bout not saved: no set attempt', { set: bout.setNumber, bout: bout.boutNumber });
           settleSave();
-        } else {
+        } else if (!result.experimental) {
           report(bout, result);
-        }
+        } // an experimental estimate is saved only with its set attempt (marks the session as a test)
         const line = scoreSpeech(result);
         if (line && mountedRef.current && scoreVoice) scoreVoice.speak(line, { onEnd: () => undefined, onError: () => undefined });
         if (result.check.result === 'different_exercise') holdWarning(bout.startMs);

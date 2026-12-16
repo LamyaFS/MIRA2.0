@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseStaffAlerts, staffAlertSubtitle, staffAlertTitle } from './staffAlerts.ts';
+import { parseStaffAlerts, staffAlertPatients, staffAlertSubtitle, staffAlertTitle } from './staffAlerts.ts';
 
 const row = { alert_id: 'a1', kind: 'pain', created_at: '2026-12-16T10:00:00Z', patient_id: 'p', patient_name: 'Sam Lee',
   group_session_id: null, group_name: null, device_name: 'MIRA' };
@@ -20,4 +20,14 @@ test('wording names the patient, or the group when the speaker is unknown', () =
   assert.equal(staffAlertSubtitle(a, Date.parse('2026-12-16T10:03:00Z')), 'on MIRA · 3 min ago');
   const [g] = parseStaffAlerts([{ ...row, kind: 'dizziness', patient_name: null, group_name: 'Morning' }]);
   assert.equal(staffAlertTitle(g), 'Group "Morning": reported dizziness');
+});
+
+test('group alerts list the group patients by slot, never a single guess', () => {
+  const [g] = parseStaffAlerts([{
+    ...row, patient_name: null, group_name: 'Morning',
+    group_patients: [{ slot: 'A', name: 'Test One' }, { slot: 'B', name: 'Test Two' }, { slot: 'C' }, 'x'],
+  }]);
+  assert.equal(staffAlertPatients(g), 'In the group: A: Test One, B: Test Two (MIRA cannot tell who spoke)');
+  const [a] = parseStaffAlerts([row]);
+  assert.equal(staffAlertPatients(a), null);
 });

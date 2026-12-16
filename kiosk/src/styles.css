@@ -728,6 +728,12 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .results-head { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; }
 .results .quality-card { margin-bottom: auto; }
 .results-thumb { width: clamp(7rem, 14vh, 11rem); height: clamp(7rem, 14vh, 11rem); object-fit: contain; border-radius: var(--radius-sm); background: #fff; border: 1px solid var(--line); }
+.results-next { display: flex; align-items: center; gap: 0.75rem; min-width: 0; padding: 0.4rem 0.9rem 0.4rem 0.4rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+.results-next-thumb { width: 3.5rem; height: 3.5rem; flex: none; object-fit: contain; border-radius: var(--radius-sm); }
+.results-next-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.results-next-label { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #667); }
+.results-next-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.results-next-dose { font-size: 0.9rem; color: var(--muted, #667); }
 .results-badge {
   margin-left: auto; display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.8rem 1.6rem; border-radius: 999px;
   font-size: 1.5rem; font-weight: 700; background: var(--green-soft); color: var(--green-text); border: 1px solid #bfe8cb;

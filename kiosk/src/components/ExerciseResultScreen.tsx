@@ -6,7 +6,7 @@
 import type { ScoredBout } from '../execution/aiScores';
 import type { RecordedResult } from '../execution/exerciseResults';
 import { prescribedTotalRepetitions } from '../execution/exerciseResults';
-import { exerciseTitle } from '../lib/format';
+import { dose, exerciseTitle } from '../lib/format';
 import type { KioskSessionExercise } from '../types';
 import { useAssistantContext, useVoiceCommands } from '../voice/registry';
 import { ExerciseImage } from './ExerciseImage';
@@ -19,13 +19,15 @@ interface Props {
   total: number;
   result: RecordedResult | null; // null: completed, but the saved values were not confirmed to this kiosk
   isLast: boolean;
+  // The exercise that "Next Exercise" opens (null on the last one).
+  next?: KioskSessionExercise | null;
   scores?: readonly ScoredBout[];
   busy: boolean;
   error: string | null;
   onContinue: () => void;
 }
 
-export function ExerciseResultScreen({ exercise, index, total, result, isLast, scores, busy, error, onContinue }: Props) {
+export function ExerciseResultScreen({ exercise, index, total, result, isLast, next, scores, busy, error, onContinue }: Props) {
   useVoiceCommands([{ id: 'next', run: onContinue, enabled: !busy }]);
   useAssistantContext({ screen: 'exercise result' });
   return (
@@ -82,7 +84,18 @@ export function ExerciseResultScreen({ exercise, index, total, result, isLast, s
             {error}
           </p>
         ) : null}
-        <span />
+        {next && !isLast ? (
+          <div className="results-next" aria-label={`Up next: ${exerciseTitle(next)}, ${dose(next)}`}>
+            <ExerciseImage code={next.code} className="results-next-thumb" />
+            <span className="results-next-text">
+              <span className="results-next-label">Up next</span>
+              <span className="results-next-name">{exerciseTitle(next)}</span>
+              <span className="results-next-dose">{dose(next)}</span>
+            </span>
+          </div>
+        ) : (
+          <span />
+        )}
         <button className="btn btn-primary btn-lg action-primary" onClick={onContinue} disabled={busy}>
           {busy ? 'Saving…' : isLast ? 'Finish Session' : 'Next Exercise'} <Icon name="arrowRight" />
         </button>

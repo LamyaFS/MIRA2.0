@@ -25,6 +25,7 @@ import { anyMira2, usesMira2Home } from './mira2/flags';
 import { realApi } from './services/mira2';
 import { RobotHome } from './components/RobotHome';
 import { SessionRunner } from './components/SessionRunner';
+import { isNewSignIn } from './lib/authEvents';
 import { StatusView } from './components/StatusView';
 import { useFitToScreen } from './lib/fitToScreen';
 import { configError, supabase } from './lib/supabase';
@@ -91,16 +92,23 @@ export default function App() {
   useEffect(() => {
     if (configError) return;
     let active = true;
+    // The signed-in user, to tell a real sign-in from supabase-js repeating
+    // SIGNED_IN for the same user (lib/authEvents.ts).
+    let knownUserId: string | null = null;
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
+      knownUserId = data.session?.user.id ?? null;
       setAuthSession(data.session);
       setView(data.session ? { kind: 'loading' } : { kind: 'signed-out' });
     });
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      const nextUserId = session?.user.id ?? null;
+      const newSignIn = isNewSignIn(event, knownUserId, nextUserId);
+      knownUserId = nextUserId;
       setAuthSession(session);
       if (!session) setView({ kind: 'signed-out' });
-      else if (event === 'SIGNED_IN') setView({ kind: 'loading' });
+      else if (newSignIn) setView({ kind: 'loading' });
     });
     return () => {
       active = false;

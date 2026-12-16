@@ -301,6 +301,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
         total={total}
         result={phase.result}
         isLast={nextStep(exercises) === 'complete-session'}
+        next={currentExercise(exercises) ?? null}
         scores={boutsEnabled ? (boutScores[phase.exercise.sequenceNumber] ?? []) : undefined}
         busy={busy}
         error={error}

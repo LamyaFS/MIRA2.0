@@ -233,6 +233,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         }
         const attemptId = verifier && key ? await verifier.attemptIdFor(key) : undefined;
         if (verifier && !attemptId) return; // saved only with its attempt
+        if (!attemptId && result.experimental) return; // experimental: only as a test set attempt
         await api.recordBoutScore(m.sessionId, exercise.sequenceNumber, bout.setNumber, bout.boutNumber, result, attemptId ?? undefined);
       });
       if (verifier && key) verifier.addBoutSave(key, save);

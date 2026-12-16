@@ -8,7 +8,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Card } from '@/components/ui/Card';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { STAFF_ALERT_POLL_MS, staffAlertSubtitle, staffAlertTitle, type StaffAlert } from '@/lib/staffAlerts';
+import { STAFF_ALERT_POLL_MS, staffAlertPatients, staffAlertSubtitle, staffAlertTitle, type StaffAlert } from '@/lib/staffAlerts';
 import { acknowledgeStaffAlert, fetchMyStaffAlerts } from '@/services/staffAlerts';
 import { colors, spacing, typography } from '@/theme';
 
@@ -54,6 +54,7 @@ export function StaffAlertsCard() {
         <View key={alert.id} style={styles.row}>
           <View style={styles.flex}>
             <Text style={typography.body}>{staffAlertTitle(alert)}</Text>
+            {staffAlertPatients(alert) ? <Text style={typography.caption}>{staffAlertPatients(alert)}</Text> : null}
             <Text style={typography.caption}>{staffAlertSubtitle(alert)}</Text>
           </View>
           <View style={styles.button}>
