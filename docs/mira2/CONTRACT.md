@@ -32,7 +32,9 @@ is allowed **only** for the routes marked POST, JSON body ≤ 64 KiB,
 
 `GET /v1/health` (header `X-MIRA-Agent: 1`, else 403) →
 `{ok, source, camera, cameraState, cameraError, mirrorCheck, mirrorReason, fps,
-inferMs, frameTime, modelSha256, exerciseCheck, scoring, scoringReason, faceId}`.
+inferMs, frameTime, modelSha256, exerciseCheck, scoring, scoringReason, faceId,
+replay, recorder}` (`replay`: the active source replays recorded data, testing;
+`recorder`: the Kinect session recorder is enabled).
 `scoring` / `exerciseCheck` / `faceId` mean "model loaded and hash-checked", not
 "applied to this camera": what the active camera supports is
 `/v1/cameras` → `capabilities` (webcam: `scoring:false`).
@@ -64,6 +66,32 @@ marked interrupted).
 `POST /v1/camera {"source":"kinect_v2"|"webcam"}` → same body as GET.
 Refused with `409 {"code":"set_active"}` while any slot has an active set.
 Switching clears all tracks, identities, buffers and visibility.
+
+### Replay (TESTING only; docs/mira2/replay.md)
+
+Listed in `sources` only when configured, with `"testing":true`:
+`{"id":"replay","label":"Replay — recorded Kinect data (testing)","depth":true,...}`
+(`[replay] kimore_root`) and `{"id":"recording",...}` (recorder files). They are
+never chosen with `POST /v1/camera` (400) and the kiosk never shows them on the
+camera card. Capabilities as the Kinect: `depth, exerciseRecognition, scoring
+(when MIRA15 is loaded), repCounting E1–E5`.
+
+`GET /v1/replay` → `{"v":1,"configured":bool,"recordings":[{"id":"TESTING/E_ID1/Es3",
+"kind":"kimore"|"recording","source":"replay"|"recording","group":"E","groupName":"expert",
+"subject":"E_ID1","exercise":"E3","durationS":21.4,"hasClinicalLabel":true}],
+"status":null|{"active":bool,"source","recordings":[ids],"state":"playing"|"paused"|"ended",
+"loop":bool,"positionS","durationS","clinicalReference":[{"recording","exercise","ts"}],
+"slotRecordings":{"A":id,...}}}`. `clinicalReference` (KIMORE's clinical TS) is for
+the staff evaluation view only; it is never shown or saved as a patient's score.
+
+`POST /v1/replay {"action":"select","recording":id|[up to 3 ids],"loop"?:bool}`
+switches the camera to the replay source (same rules as a camera switch: `409
+set_active`; unknown id `404 unknown_recording`; not configured `409
+replay_unavailable`). Several KIMORE ids = group replay, side by side (recording n
+is track n). `{"action":"play"|"pause"|"restart","loop"?}` controls the running
+replay (`409 replay_not_active` otherwise). Selecting a KIMORE replay sets the
+mirror check to `passed` (the Kinect SDK skeletons have a known orientation); a
+recorded session restores the mirror check it had when recorded.
 
 Webcam mode capabilities: `depth:false, exerciseRecognition:false,
 scoring:false, repCounting:["E1","E2","E5"]` (2D signals only; E3/E4 need
@@ -214,8 +242,18 @@ New tables (RLS on; clients get only what is listed):
   target/actual reps, `outcome` (`in_progress`|`verified`|`wrong_exercise`|
   `uncertain`|`insufficient_tracking`|`unverified_manual`|`abandoned`),
   `predicted_exercise`, `confidence`, `expected_probability`, `margin`,
-  `camera_source` (`kinect_v2`|`webcam`), `assessment_mode`
-  (`full`|`limited`|`manual`), `score_unavailable_reason`, timestamps.
+  `camera_source` (`kinect_v2`|`webcam`|`replay`|`recording`), `assessment_mode`
+  (`full`|`limited`|`manual`|`replay`|`experimental_webcam`), `test_label` (tests
+  only: the recording replayed), `score_unavailable_reason`, timestamps.
+  `replay` ⇔ camera_source `replay`/`recording`; `experimental_webcam` ⇒ webcam;
+  `verified` needs `full`, `replay` or `experimental_webcam`
+  (migration `20261216100000_mira2_test_modes.sql`).
+* `rehab_sessions.test_mode` (`null`|`replay`|`experimental_webcam`) and
+  `test_label`: set by `start_set_attempt` on the first test attempt, never
+  cleared, not writable by clients. A session is either a test or genuine
+  (`test_mode_mismatch`). Patients never see test sets or bouts (RLS); the apps
+  leave test sessions out of the patient's history, counts and averages, and
+  therapists see them under "Test / experimental".
   Unique (`session_exercise_id`,`set_number`,`attempt_number`).
 * `navigation_requests` — patient, device (the patient's linked robot),
   `location_label`, `status` (`requested`|`simulated_arrived`|`cancelled`|
@@ -252,7 +290,7 @@ All use the existing `_shared` auth, JSON and logging helpers.
 | `face-enrollment` (new) | therapist | `consent {patient_id}`, `status {patient_id}`, `reenroll {patient_id}` (authorizes a new capture: wipes the template, keeps consent; `no_consent` if none; idempotent `already:true`), `withdraw {patient_id}` (wipes ciphertext) |
 | `face-enrollment` | robot | `store {patient_id, embedding, quality, model_version}` → `{status:"active", consented_at, enrolled_at, model_version}` (patient must be a current participant with consent; `already_enrolled` if a template exists — needs therapist `reenroll`), `status {patient_id}` → `{status, consented_at, enrolled_at, model_version, withdrawn_at}` (its current participants only, else `not_participant`), `participants` → embeddings of the current participants only; a template stored mid-session is returned at once |
 | `face-enrollment` | patient | `status`, `withdraw` (own) |
-| `kiosk-session` (extended) | robot | new `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode}` → `{attempt_id, attempt_number}`; `finalize_set_attempt {attempt_id, outcome, actual_reps, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` (idempotent; accepts or rejects that attempt's provisional bouts in one transaction); `record_bout_score` gains `set_attempt_id` |
+| `kiosk-session` (extended) | robot | new `start_set_attempt {session_id, sequence_number, set_number, camera_source, assessment_mode, test_label?}` → `{attempt_id, attempt_number}`; `finalize_set_attempt {attempt_id, outcome, actual_reps, predicted_exercise?, confidence?, expected_probability?, margin?, score_unavailable_reason?}` (idempotent; accepts or rejects that attempt's provisional bouts in one transaction); `record_bout_score` gains `set_attempt_id` |
 | `navigation-request` (new) | patient | `call {location_label}`, `cancel` |
 | `navigation-request` | robot | `pending`, `mark_arrived {id}` (simulated), `complete {id}` |
 

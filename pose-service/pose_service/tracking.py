@@ -23,6 +23,7 @@ import numpy as np
 
 from .cameras import Camera, CameraFrame
 from .kinect_yolo import LR_PAIRS, USED_KEYPOINTS, CameraSettings, Intrinsics, person_joints, sha256_file
+from .recorder import depth_patches
 from .sources import Observation, TrackedPerson
 
 log = logging.getLogger("mira.pose.tracking")
@@ -57,8 +58,10 @@ def planar_joints(xy: np.ndarray, conf: np.ndarray, s: CameraSettings) -> dict[i
 
 
 def build_observation(frame: CameraFrame, found: Tracks, s: CameraSettings,
-                      lifter: Callable[[np.ndarray, np.ndarray, np.ndarray, Intrinsics], object] | None = None
-                      ) -> Observation:
+                      lifter: Callable[[np.ndarray, np.ndarray, np.ndarray, Intrinsics], object] | None = None,
+                      patch_radius: int = 0) -> Observation:
+    """patch_radius > 0 (session recorder on): each person also carries the depth samples
+    around its keypoints; nothing else changes."""
     depth = frame.depth_mm is not None and frame.intrinsics is not None
     people = []
     for i, track_id in enumerate(found.ids):
@@ -70,22 +73,26 @@ def build_observation(frame: CameraFrame, found: Tracks, s: CameraSettings,
             lifted = lifter(xy, conf, frame.depth_mm, frame.intrinsics) if lifter is not None else None
         else:
             joints, lifted = planar_joints(xy, conf, s), None
-        people.append(TrackedPerson(int(track_id), found.boxes[i], xy, conf, joints, frozenset(joints), lifted))
+        patches = depth_patches(xy, frame.depth_mm, patch_radius) if depth and patch_radius > 0 else None
+        people.append(TrackedPerson(int(track_id), found.boxes[i], xy, conf, joints, frozenset(joints), lifted,
+                                    patches))
     h, w = frame.image.shape[:2]
     return Observation(frame.t, frame.source, depth, int(len(found.ids)), tuple(people), (w, h),
-                       frame.face_image, frame.to_face_px)
+                       frame.face_image, frame.to_face_px, frame.intrinsics if depth else None)
 
 
 class TrackedCameraSource:
     """A camera plus the shared tracker: read() -> Observation."""
 
-    def __init__(self, camera: Camera, tracker: Tracker, settings: CameraSettings, lifter=None, preview=None):
+    def __init__(self, camera: Camera, tracker: Tracker, settings: CameraSettings, lifter=None, preview=None,
+                 patch_radius: int = 0):
         self.camera = camera
         self._preview = preview  # preview.Preview (debug stream on 127.0.0.1) or None
         self.source = camera.source
         self._tracker = tracker
         self._settings = settings
         self._lifter = lifter
+        self._patch_radius = patch_radius  # > 0 only while the session recorder is enabled
         self.stats: dict[str, float | None] = {"fps": None, "inferMs": None}
         self._count, self._infer_total, self._since = 0, 0.0, None
         tracker.reset()  # a new stream: no track carries over
@@ -108,7 +115,7 @@ class TrackedCameraSource:
             self._preview.update(frame.image, found.boxes, found.xy, found.conf,
                                  f"tracked: {int((found.ids >= 0).sum())}   fps: {self.stats['fps']}   "
                                  f"YOLO: {self.stats['inferMs']} ms")
-        return build_observation(frame, found, self._settings, self._lifter)
+        return build_observation(frame, found, self._settings, self._lifter, self._patch_radius)
 
     def close(self) -> None:
         self.camera.close()

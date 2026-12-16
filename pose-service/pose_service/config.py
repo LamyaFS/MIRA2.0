@@ -12,6 +12,7 @@ from .faces import FaceSettings
 from .identity import IdentitySettings
 from .kinect_yolo import CameraSettings
 from .mira15 import Mira15Settings
+from .recorder import RecorderSettings
 from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
 from .scoring import DEFAULT_SHA256, ScoringSettings
 
@@ -47,6 +48,10 @@ class Config:
     identity: IdentitySettings = field(default_factory=IdentitySettings)  # [identity]
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)  # [watchdog]
     idle_motion_fraction: float = 0.06  # [slots] idle_motion_fraction (provisional)
+    # Testing only (docs/mira2/replay.md): [replay] kimore_root ("" = replay unavailable)
+    # and the Kinect session recorder ([recorder]; off by default).
+    replay_kimore_root: str = ""
+    recorder: RecorderSettings = field(default_factory=RecorderSettings)
 
     @property
     def camera_source(self) -> str | None:
@@ -74,6 +79,12 @@ class Config:
             validate_faces(self.faces)
         validate_identity(self.identity)
         validate_watchdog(self.watchdog)
+        if self.replay_kimore_root and not _absolute(self.replay_kimore_root):
+            raise ConfigError("[replay] kimore_root must be an absolute path")
+        if self.recorder.dir and not _absolute(self.recorder.dir):
+            raise ConfigError("[recorder] dir must be an absolute path")
+        if not (10.0 <= self.recorder.segment_seconds <= 3600.0):
+            raise ConfigError("[recorder] segment_seconds must be 10-3600")
         if not (0.01 <= self.idle_motion_fraction <= 0.5):
             raise ConfigError("[slots] idle_motion_fraction must be 0.01-0.5")
         if not (1.0 <= self.window_seconds <= 10.0):
@@ -396,6 +407,14 @@ def _sha256sums(text: str, root: str) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
+def _recorder(parser: configparser.ConfigParser) -> RecorderSettings:
+    sec = _section(parser, "recorder", {"enabled", "dir", "segment_seconds"})
+    d = RecorderSettings()
+    enabled = parser.getboolean("recorder", "enabled", fallback=False) if parser.has_section("recorder") else False
+    return RecorderSettings(enabled=enabled, dir=sec.get("dir", d.dir).strip(),
+                            segment_seconds=float(sec.get("segment_seconds", d.segment_seconds)))
+
+
 def load_config(path: str) -> Config:
     parser = configparser.ConfigParser(interpolation=None)
     if not Path(path).is_file():
@@ -427,6 +446,8 @@ def load_config(path: str) -> Config:
             watchdog=_watchdog(parser),
             idle_motion_fraction=float(_section(parser, "slots", {"idle_motion_fraction"})
                                        .get("idle_motion_fraction", d.idle_motion_fraction)),
+            replay_kimore_root=_section(parser, "replay", {"kimore_root"}).get("kimore_root", "").strip(),
+            recorder=_recorder(parser),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

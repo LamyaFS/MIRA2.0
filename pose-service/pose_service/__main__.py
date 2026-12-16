@@ -12,6 +12,7 @@ import argparse
 import logging
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from .api import Control
@@ -23,15 +24,19 @@ from .identity import IdentityManager
 from .mira15 import Mira15Scorer, verify_checkpoints
 from .mirror import MirrorCheck
 from .model import ModelError, load_model
+from .recorder import SessionRecorder, git_sha, patch_radius
+from .replay import ReplayDeck
 from .scoring import activity_probabilities, load_scoring_models
 from .server import FeedServer, LatestMessage
 from .service import CameraService, LegacyFeed
 from .slots import SlotHub, make_context_factory
 from .sources import SyntheticSource
 from .tracking import TrackedCameraSource, UltralyticsTracker
+from .kinect_yolo import sha256_file
 from .window import WindowBuffer
 
 log = logging.getLogger("mira.pose")
+REPO = Path(__file__).resolve().parents[2]
 
 
 def load_mira15(settings) -> tuple[Mira15Scorer | None, str | None]:
@@ -109,11 +114,21 @@ def main(argv: list[str] | None = None) -> int:
         log.info("camera preview on 127.0.0.1:%d (open it through an SSH tunnel)", config.camera.preview_port)
 
     trackers = [tracker]
+    # Testing only (docs/mira2/replay.md): genuine recorded Kinect data as a camera source.
+    recordings_dir = Path(config.recorder.dir) if config.recorder.dir else REPO / "recordings"
+    deck = ReplayDeck(config.replay_kimore_root,
+                      str(recordings_dir) if config.recorder.enabled or recordings_dir.is_dir() else "",
+                      config.flip_x, mira15, config.camera)
+    radius = patch_radius(config.camera, mira15) if config.recorder.enabled else 0
+    if deck.sources():
+        log.warning("replay configured (%s): testing only, never a patient's assessment", ", ".join(deck.sources()))
 
     def open_source(source: str):
         if source == "synthetic":
             log.warning("SYNTHETIC source: predictions are meaningless (development only)")
             return SyntheticSource()
+        if source in deck.sources():
+            return deck.open(source)
         if trackers[0] is None:  # no camera at start: load the pinned YOLO file now
             try:
                 validate_camera(config.camera)
@@ -122,7 +137,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise CameraError("tracker_unavailable", str(error)) from error
         camera = open_camera(source, config.camera)
         return TrackedCameraSource(camera, trackers[0], config.camera,
-                                   lifter=mira15.lift if mira15 is not None else None, preview=preview)
+                                   lifter=mira15.lift if mira15 is not None else None, preview=preview,
+                                   patch_radius=radius if source == "kinect_v2" else 0)
 
     activity = activity_probabilities(model)
     analysis_lock = threading.Lock()
@@ -137,12 +153,34 @@ def main(argv: list[str] | None = None) -> int:
     identity.image_mirrored = config.camera.swap_left_right
     hub = SlotHub(make_context, identity, legacy, activity, config.flip_x,
                   idle_motion_fraction=config.idle_motion_fraction)
+    if config.recorder.enabled:
+        yolo_sha = sha256_file(config.camera.yolo_model) if Path(config.camera.yolo_model).is_file() else None
+        hub.recorder = SessionRecorder(
+            replace(config.recorder, dir=str(recordings_dir)), config.camera,
+            {"models": {"activity_sha256": model.sha256, "yolo_sha256": yolo_sha,
+                        "mira15_sha256": mira15.digest if mira15 is not None else None},
+             "git_sha": git_sha(REPO)},
+            radius, mira15, config.flip_x, lambda: mirror.state)
+        log.warning("session recorder ON: Kinect keypoints and depth samples are saved to %s "
+                    "(no images, no face data)", recordings_dir)
+
+    def after_reset(source: str | None) -> None:
+        if hub.recorder is not None:
+            hub.recorder.close()  # a camera switch ends the current recording file
+        if source == "replay":
+            # KIMORE skeletons have a known orientation (Kinect SDK; the model audit's 72/74):
+            # the mirror check has nothing to establish.
+            mirror.state, mirror.reason = "passed", None
+        elif source == "recording" and deck.recorded_mirror_check() == "passed":
+            mirror.state, mirror.reason = "passed", None  # passed live when it was recorded, same settings
+
     face_engine = load_faces(config.faces)
     faces = FaceRunner(face_engine, config.faces, hub, config.camera.keypoint_conf) if face_engine else None
     cameras = CameraService(hub, open_source, lambda source: probe(source, config.camera), faces,
                             webcam_index=config.camera.webcam_index, scoring=mira15 is not None or bool(predictors),
-                            watchdog=config.watchdog)
-    control = Control(cameras, hub, faces, analysis_lock)
+                            watchdog=config.watchdog, testing_sources=deck.sources(),
+                            testing_available=deck.available, after_reset=after_reset)
+    control = Control(cameras, hub, faces, analysis_lock, deck=deck)
 
     def health() -> dict:
         view = cameras.cameras()
@@ -153,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
                 "fps": stats.get("fps"), "inferMs": stats.get("inferMs"),
                 "scoring": cameras.scoring, "scoringReason": scoring_reason, "exerciseCheck": True,
                 "faceId": face_engine is not None,
+                # Testing: the active source replays recorded data (the kiosk shows a banner).
+                "replay": view["active"] in deck.sources(), "recorder": config.recorder.enabled,
                 # Service time of the newest frame (seconds): the kiosk maps bout start/end with it.
                 "frameTime": hub.latest_t}
 
@@ -166,6 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         server.serve_forever()
     finally:
         cameras.shutdown()
+        if hub.recorder is not None:
+            hub.recorder.close()
+            hub.recorder.wait()
         server.server_close()
     return 0
 

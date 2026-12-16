@@ -10,6 +10,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { adminItems } from './admin/visibility';
 import { AdminMenu } from './components/AdminMenu';
+import { useReplayActive } from './camera/useReplayActive';
+import { ReplayBanner } from './components/ReplayBanner';
 import { Backdrop } from './components/Backdrop';
 import { KioskHeader, type HeaderTone } from './components/KioskHeader';
 import { LoginView } from './components/LoginView';
@@ -57,6 +59,10 @@ export default function App() {
     configError ? { kind: 'config-error', message: configError } : { kind: 'loading' },
   );
   const [authSession, setAuthSession] = useState<Session | null>(null);
+  // TESTING: replay of recorded Kinect data (MIRA 2.0 camera selection only): the
+  // staff panel and the permanent banner (docs/mira2/replay.md).
+  const replayPose = flags.cameraSelection && !configError ? realApi().pose : null;
+  const replayActive = useReplayActive(replayPose);
   const [deviceName, setDeviceName] = useState<string | null>(null);
   // Whether this robot is linked to a patient (reported by the robot home
   // screen); offers "Unlink patient" in the admin menu while idle.
@@ -241,6 +247,7 @@ export default function App() {
         </Suspense>
       ) : null}
       <Backdrop />
+      <ReplayBanner active={replayActive} />
       <KioskHeader status={headerStatus(view)} version={anyMira2(flags) ? '2.0' : undefined}>
         {adminMenuItems.length > 0 ? (
           <AdminMenu
@@ -250,6 +257,7 @@ export default function App() {
             onUnlink={handleUnlink}
             request={adminRequest}
             onRequestHandled={clearAdminRequest}
+            replayPose={replayPose}
           />
         ) : null}
       </KioskHeader>

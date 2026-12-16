@@ -16,7 +16,7 @@
 // current are ignored; duplicate taps start nothing.
 
 import { isFiniteNumber, isRecord } from '../mira2/poseClient.ts';
-import type { AssessmentMode, CameraSourceId } from '../camera/cameras.ts';
+import { verifiesSets, type AssessmentMode, type CameraSourceId } from '../camera/cameras.ts';
 import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
 
 export const VERIFY_OUTCOMES = ['verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking'] as const;
@@ -159,7 +159,7 @@ export type CompleteDecision =
 export function requestComplete(s: SetVerification, key: string, nowMs: number): { state: SetVerification; decision: CompleteDecision } {
   if (s.phase.kind !== 'in_set' || s.phase.attempt.key !== key) return { state: s, decision: { kind: 'ignore' } };
   const attempt = s.phase.attempt;
-  if (attempt.mode !== 'full') {
+  if (!verifiesSets(attempt.mode)) {
     const reason = attempt.mode === 'limited' ? 'no_depth' : 'no_camera';
     return { state: { ...s, phase: { kind: 'accepted', attempt, outcome: 'unverified_manual' } }, decision: { kind: 'accept', attempt, outcome: 'unverified_manual', reason } };
   }
@@ -280,6 +280,7 @@ export function startAttemptBody(input: {
   setNumber: number;
   cameraSource: CameraSourceId | null;
   mode: AssessmentMode;
+  testLabel?: string | null; // replay: the recording replayed (docs/mira2/replay.md)
 }): Record<string, unknown> {
   return {
     action: 'start_set_attempt',
@@ -288,6 +289,7 @@ export function startAttemptBody(input: {
     set_number: input.setNumber,
     camera_source: input.cameraSource,
     assessment_mode: input.mode,
+    ...(input.mode === 'replay' && input.testLabel ? { test_label: input.testLabel } : {}),
   };
 }
 

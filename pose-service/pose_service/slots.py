@@ -188,6 +188,7 @@ class SlotHub:
         self.latest_t: float | None = None
         self._image_size = (512, 424)
         self._legacy_track: int | None = None
+        self.recorder = None  # recorder.SessionRecorder ([recorder] enabled) or None
 
     # ------------------------------------------------------------ worker thread
     def update(self, obs: Observation) -> None:
@@ -203,10 +204,14 @@ class SlotHub:
                     ctx.observe(frame, person.visible if person is not None else NOBODY, obs.depth)
                     self._track_motion(slot, ctx, obs.t, person)
                     frame_a = frame if slot == "A" else frame_a
+                recorded = {slot: routed.get(slot) for slot in self.contexts}
             else:
                 person = self._primary(obs.people)
                 frame_a = _frame(obs.t, person, obs.persons)
                 self.contexts["A"].observe(frame_a, person.visible if person is not None else NOBODY, obs.depth)
+                recorded = {"A": person}
+            if self.recorder is not None:  # routed participants only: never a bystander
+                self.recorder.observe(obs, recorded, self.session_key)
             if self.legacy is not None:
                 self.legacy.observe(frame_a, obs.depth, self.contexts["A"].reps.snapshot(), self._summary())
 
@@ -331,6 +336,8 @@ class SlotHub:
                 raise HubError(409, "set_active")
             ctx.set = SetState(exercise, attempt_key, self.latest_t, self.depth)
             ctx.motion.reset()
+            if self.recorder is not None:
+                self.recorder.event(self.latest_t, slot, "set_start", exercise)
 
     def stop_set(self, slot: str, attempt_key: str) -> None:
         with self.lock:
@@ -338,6 +345,8 @@ class SlotHub:
             if ctx.set is None or ctx.set.attempt_key != attempt_key:
                 raise HubError(409, "unknown_attempt")
             ctx.set.active = False
+            if self.recorder is not None:
+                self.recorder.event(self.latest_t, slot, "set_stop", ctx.set.exercise)
 
     def verify(self, slot: str, exercise: str, attempt_key: str, t_from: float | None, t_to: float | None,
                bouts: list[dict]) -> dict:

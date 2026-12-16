@@ -40,7 +40,8 @@ export interface VerifierDeps {
   pose: PoseClient;
   startSetAttempt(body: Record<string, unknown>): Promise<ApiResult<{ attemptId: string; attemptNumber: number }>>;
   finalizeSetAttempt(body: Record<string, unknown>): Promise<ApiDone>;
-  cameraInfo(): Promise<{ source: CameraSourceId | null; mode: AssessmentMode }>;
+  // testLabel: replay only, the recording this slot follows (saved with the attempt).
+  cameraInfo(slot?: Slot): Promise<{ source: CameraSourceId | null; mode: AssessmentMode; testLabel?: string | null }>;
   newKey(): string;
   now(): number;
   wait(ms: number): Promise<void>;
@@ -73,6 +74,7 @@ export class SlotVerifier {
   private readonly checks = new Map<string, Promise<ExerciseCheck | null>[]>();
   private readonly saves = new Map<string, Promise<unknown>[]>();
   private readonly results = new Map<string, BoutResult[]>();
+  private readonly testLabels = new Map<string, string | null>();
   private readonly finalized = new Set<string>();
   private readonly finalizing = new Set<Promise<void>>();
   private readonly slot: Slot;
@@ -136,7 +138,8 @@ export class SlotVerifier {
   private open(attempt: Attempt) {
     const { key, setNumber, mode, cameraSource } = attempt;
     if (mode !== 'manual') void startSetBuffer(this.deps.pose, this.slot, this.exerciseCode, key);
-    const body = startAttemptBody({ sessionId: this.sessionId, sequenceNumber: this.sequenceNumber, setNumber, cameraSource, mode });
+    const body = startAttemptBody({ sessionId: this.sessionId, sequenceNumber: this.sequenceNumber, setNumber, cameraSource, mode,
+      testLabel: this.testLabels.get(key) ?? null });
     // Transient failures (network, 5xx: code null) are retried like finalize;
     // a refusal with a code is final. Without an attempt the set's bouts are lost.
     const id = (async () => {
@@ -158,7 +161,8 @@ export class SlotVerifier {
   async startSet(setNumber: number): Promise<string> {
     const key = this.deps.newKey();
     // The attempt exists (and is current) at once; the camera info follows.
-    const camera = await this.deps.cameraInfo().catch(() => ({ source: null, mode: 'manual' as const }));
+    const camera = await this.deps.cameraInfo(this.slot).catch(() => ({ source: null, mode: 'manual' as const }));
+    this.testLabels.set(key, 'testLabel' in camera ? (camera.testLabel ?? null) : null);
     this.set(beginAttempt(this.state, { key, setNumber, nowMs: this.deps.now(), mode: camera.mode, cameraSource: camera.source }));
     const p = this.state.phase;
     if (p.kind === 'in_set' && p.attempt.key === key) this.open(p.attempt);
@@ -220,7 +224,8 @@ export class SlotVerifier {
   async repeat(): Promise<boolean> {
     if (!canRepeat(this.state)) return false;
     const key = this.deps.newKey();
-    const camera = await this.deps.cameraInfo().catch(() => ({ source: null, mode: 'manual' as const }));
+    const camera = await this.deps.cameraInfo(this.slot).catch(() => ({ source: null, mode: 'manual' as const }));
+    this.testLabels.set(key, 'testLabel' in camera ? (camera.testLabel ?? null) : null);
     const next = repeatSet(this.state, { key, nowMs: this.deps.now(), mode: camera.mode, cameraSource: camera.source });
     if (!next) return false;
     this.set(next);

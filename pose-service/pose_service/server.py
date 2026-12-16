@@ -4,7 +4,8 @@ GET  /v1/health, /v1/prediction (slot A, v1 fields + `slots`), /v1/cameras,
      /v1/participants, /v1/bout[/<slot>]/<E>/<from>/<to> (exercise check + score of
      one bout), /v1/check[/<slot>]/<E>/<from>/<to> (check only); no slot = slot A.
 POST /v1/camera, /v1/participants, /v1/assign, /v1/unassign, /v1/enroll/capture,
-     /v1/set/start, /v1/set/stop, /v1/verify (bodies validated in api.py).
+     /v1/set/start, /v1/set/stop, /v1/verify, /v1/replay (bodies validated in api.py).
+GET  /v1/replay: testing only, the recordings that can be replayed (docs/mira2/replay.md).
 Service times in seconds.
 
 Request checks (same approach as the network agent):
@@ -36,7 +37,7 @@ log = logging.getLogger("mira.pose.server")
 ANALYSIS_PATH = re.compile(r"/v1/(bout|check)/(?:([ABC])/)?(E[1-5])/(\d{1,7}(?:\.\d{1,3})?)/(\d{1,7}(?:\.\d{1,3})?)")
 ANALYSIS_WAIT_SECONDS = 15.0  # a bout and a stall check may overlap: wait, then 429
 POST_ROUTES = frozenset({"/v1/camera", "/v1/participants", "/v1/assign", "/v1/unassign", "/v1/enroll/capture",
-                         "/v1/set/start", "/v1/set/stop", "/v1/verify"})
+                         "/v1/set/start", "/v1/set/stop", "/v1/verify", "/v1/replay"})
 MAX_BODY_BYTES = 64 * 1024
 DRAIN_LIMIT_BYTES = 1024 * 1024
 
@@ -145,7 +146,7 @@ class FeedHandler(BaseHTTPRequestHandler):
             return self._analyse(kind, slot, code, float(analysis.group(4)), float(analysis.group(5)))
         if self.path.startswith(("/v1/bout/", "/v1/check/")):
             return self._reply(400, {"code": "invalid_request"})
-        if self.path in POST_ROUTES and self.path != "/v1/participants":  # participants: GET and POST
+        if self.path in POST_ROUTES and self.path not in ("/v1/participants", "/v1/replay"):  # GET and POST
             return self._reply(405, {"code": "method_not_allowed"})
         body = self.server.control.get(self.path) if self.server.control is not None else None
         return self._reply(200, body) if body is not None else self._reply(404, {"code": "not_found"})

@@ -85,8 +85,13 @@ def _bouts(value) -> list[dict]:
     return out
 
 
+REPLAY_ACTIONS = ("select", "play", "pause", "restart")
+RECORDING_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}(/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}){1,2}")
+
+
 class Control:
-    def __init__(self, cameras, hub, faces=None, lock: threading.Lock | None = None):
+    def __init__(self, cameras, hub, faces=None, lock: threading.Lock | None = None, deck=None):
+        self.deck = deck  # replay.ReplayDeck (testing) or None: [replay] / [recorder] not configured
         self.cameras = cameras  # service.CameraService
         self.hub = hub  # slots.SlotHub
         self.faces = faces  # faces.FaceRunner or None (no face models)
@@ -100,7 +105,58 @@ class Control:
             return self.cameras.cameras()
         if path == "/v1/participants":
             return self.hub.status()
+        if path == "/v1/replay":
+            return self._replay_view()
         return None
+
+    def _replay_view(self) -> dict:
+        if self.deck is None or not self.deck.sources():
+            return {"v": 1, "configured": False, "recordings": [], "status": None}
+        status = self.deck.status(self.cameras.active)
+        status["slotRecordings"] = self._slot_recordings(status) if status["active"] else {}
+        return {"v": 1, "configured": True, "recordings": self.deck.catalogue(), "status": status}
+
+    def _slot_recordings(self, status: dict) -> dict:
+        """Which recording each slot is following (for the test label of its sets).
+        KIMORE group replay: recording n is track n (replay.py)."""
+        ids = status["recordings"]
+        if len(ids) == 1:
+            return {slot: ids[0] for slot in SLOTS}
+        out = {}
+        for slot in SLOTS:
+            track = self.hub.track_of(slot)
+            if track is not None and 1 <= track <= len(ids):
+                out[slot] = ids[track - 1]
+        return out
+
+    def _replay(self, body: dict) -> tuple[int, dict]:
+        from .replay import ReplayError  # noqa: PLC0415
+
+        _keys(body, {"action"}, {"recording", "loop"})
+        action, loop = body["action"], body.get("loop")
+        if action not in REPLAY_ACTIONS or (loop is not None and not isinstance(loop, bool)):
+            raise _bad()
+        if self.deck is None or not self.deck.sources():
+            raise HubError(409, "replay_unavailable")
+        if action == "select":
+            ids = body.get("recording")
+            ids = [ids] if isinstance(ids, str) else ids
+            if not isinstance(ids, list) or not all(isinstance(i, str) and RECORDING_ID.fullmatch(i) for i in ids):
+                raise _bad()
+            if self.hub.any_set_active():  # the camera-switch rule, before the selection changes
+                raise HubError(409, "set_active")
+            try:
+                source = self.deck.choose(ids, True if loop is None else loop)
+            except ReplayError as error:
+                raise HubError(error.status, error.code) from error
+            self.cameras.select(source)
+            return 200, self._replay_view()
+        if "recording" in body:
+            raise _bad()
+        if self.cameras.active not in self.deck.sources():
+            raise HubError(409, "replay_not_active")
+        self.deck.transport.command(action, loop)
+        return 200, self._replay_view()
 
     def post(self, path: str, body: dict) -> tuple[int, dict]:
         """(status, reply); HubError for refusals."""
@@ -111,6 +167,8 @@ class Control:
             return 200, self.cameras.select(body["source"])
         if path == "/v1/participants":
             return self._participants(body)
+        if path == "/v1/replay":
+            return self._replay(body)
         if path == "/v1/assign":
             _keys(body, {"slot", "method"})
             if body["method"] != "supervised":

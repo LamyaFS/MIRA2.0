@@ -297,8 +297,9 @@ export const ATTEMPT_OUTCOMES = [
   'in_progress', 'verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking', 'unverified_manual', 'abandoned',
 ] as const;
 export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
-export type CameraSource = 'kinect_v2' | 'webcam';
-export type AssessmentMode = 'full' | 'limited' | 'manual';
+export type CameraSource = 'kinect_v2' | 'webcam' | 'replay' | 'recording';
+// replay / experimental_webcam: TESTS (docs/mira2/replay.md), never a patient's assessment.
+export type AssessmentMode = 'full' | 'limited' | 'manual' | 'replay' | 'experimental_webcam';
 
 export interface SetAttempt {
   id: string;
@@ -311,12 +312,13 @@ export interface SetAttempt {
   assessmentMode: AssessmentMode | null;
   actualReps: number | null;
   scoreUnavailableReason: string | null;
+  testLabel?: string | null; // tests only: the recording replayed
 }
 
 // Columns the apps read from set_attempts (no confidence numbers for patients).
 export const SET_ATTEMPT_COLUMNS =
   'id, session_exercise_id, set_number, attempt_number, outcome, predicted_exercise, camera_source, assessment_mode, '
-  + 'actual_reps, score_unavailable_reason';
+  + 'actual_reps, score_unavailable_reason, test_label';
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
@@ -337,10 +339,11 @@ export function parseSetAttempt(row: unknown): SetAttempt | null {
     attemptNumber: r.attempt_number as number,
     outcome,
     predictedExercise: typeof r.predicted_exercise === 'string' ? r.predicted_exercise : null,
-    cameraSource: oneOf(r.camera_source, ['kinect_v2', 'webcam'] as const),
-    assessmentMode: oneOf(r.assessment_mode, ['full', 'limited', 'manual'] as const),
+    cameraSource: oneOf(r.camera_source, ['kinect_v2', 'webcam', 'replay', 'recording'] as const),
+    assessmentMode: oneOf(r.assessment_mode, ['full', 'limited', 'manual', 'replay', 'experimental_webcam'] as const),
     actualReps: typeof r.actual_reps === 'number' && Number.isFinite(r.actual_reps) ? r.actual_reps : null,
     scoreUnavailableReason: typeof r.score_unavailable_reason === 'string' ? r.score_unavailable_reason : null,
+    ...(typeof r.test_label === 'string' ? { testLabel: r.test_label } : {}),
   };
 }
 
@@ -391,6 +394,8 @@ export const ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
   full: 'Full assessment (Kinect)',
   limited: 'Limited session (laptop camera)',
   manual: 'Manual check',
+  replay: 'Replay — recorded Kinect data (test, not a patient assessment)',
+  experimental_webcam: 'Experimental webcam model (test, not a patient assessment)',
 };
 
 export const LIMITED_NOTE =
@@ -400,6 +405,8 @@ export const LIMITED_NOTE =
 // attempt was a full Kinect assessment; limited when any attempt was limited.
 export function assessmentOf(attempts: SetAttempt[]): AssessmentMode | null {
   const modes = attempts.map((a) => a.assessmentMode ?? (a.cameraSource === 'webcam' ? 'limited' : null));
+  if (modes.includes('replay')) return 'replay'; // a test: shown as such, whatever else
+  if (modes.includes('experimental_webcam')) return 'experimental_webcam';
   if (modes.includes('limited')) return 'limited';
   if (modes.includes('manual')) return 'manual';
   return modes.length > 0 && modes.every((m) => m === 'full') ? 'full' : null;
@@ -489,6 +496,9 @@ export const PATIENT_ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
   full: 'Full check (depth camera)',
   limited: 'Limited session (laptop camera)',
   manual: 'Checked by staff',
+  // Never shown to patients (RLS hides test attempts); here for completeness.
+  replay: 'Test (recorded data)',
+  experimental_webcam: 'Test (experimental)',
 };
 
 export const PATIENT_LIMITED_NOTE =

@@ -2,6 +2,7 @@
 // recent sessions, and linked patients who currently have no active exercise
 // plan. No invented alerts or clinical conclusions.
 
+import { splitTestSessions } from '@/lib/testSessions';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -49,7 +50,9 @@ export default function TherapistHomeScreen() {
       </ResourceState>
 
       <ResourceState {...dashboard} onRetry={dashboard.reload}>
-        {(data) => {
+        {(all) => {
+          // Replay / experimental tests never count as patients' sessions (Sessions tab lists them apart).
+          const data = { ...all, sessions: splitTestSessions(all.sessions).genuine };
           const completed = data.sessions.filter((session) => session.status === 'completed').length;
           const inProgress = data.sessions.filter((session) => session.status === 'active').length;
           return (

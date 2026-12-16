@@ -4,6 +4,7 @@
 // device_id, assignment_id on session exercises, created_by_therapist_id or
 // onboarding security fields.
 
+import { isTestSession } from '@/lib/testSessions';
 import { PATIENT_BOUT_SCORE_COLUMNS } from '@/lib/boutScores';
 import { asArray, asRecord, optString, reqOneOf, reqString } from '@/lib/parse';
 import { supabase } from '@/lib/supabase';
@@ -83,10 +84,11 @@ export function fetchSessions(limit = 50): Promise<RehabSession[]> {
     const { data, error } = await supabase
       .from('rehab_sessions')
       .select(SESSION_COLUMNS)
+      .is('test_mode', null) // replay / experimental tests are never the patient's history
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) throw error;
-    return asArray(data).map(parseSession);
+    return asArray(data).map(parseSession).filter((session) => !isTestSession(session));
   });
 }
 

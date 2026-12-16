@@ -283,6 +283,28 @@ group at identification and continues from the first unfinished exercise.
    MIRA15 on the registered 512×424 image and all thresholds are **not yet
    validated** on the Kinect.
 
+### Replay and recording (testing only)
+
+Genuine recorded Kinect data can be replayed through the real models, with no camera
+(`docs/mira2/replay.md`). Results are saved as assessment mode `replay`: never in a
+patient's history or averages; therapists see them under "Test / experimental".
+
+1. In `pose-service/config.ini` add `[replay]` with `kimore_root = <...>\KIMORE\TESTING`
+   (a KIMORE split folder; the dataset is not in Git) and restart the pose service.
+2. Dashboard: press and hold the admin gear → **Testing: replay** (admin PIN; on a
+   laptop without the network agent, "Open without PIN" in `npm run dev` only).
+   Choose 1 recording (individual) or up to 3 (group, side by side), then Play /
+   Pause / Restart. The red banner "REPLAY — recorded Kinect data, not a live
+   patient" stays until a live camera is chosen again ("Back to Kinect" / "Back to
+   laptop camera").
+3. Run the session normally with a **test account**. Replayed people have no face:
+   confirm them as staff.
+
+Recording on the Kinect: `[recorder] enabled = true` (files in
+`C:\Projects\MIRA2\recordings`, git-ignored: keypoints, confidences and per-joint
+depth samples only; no images, no face data). They then appear in Testing: replay as
+`recordings/<file>`.
+
 ## 5. Tests
 
 ```powershell

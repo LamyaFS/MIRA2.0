@@ -79,6 +79,10 @@ export interface RehabSession {
   startedAt: string | null;
   completedAt: string | null;
   exercises: SessionExercise[];
+  // TESTING (docs/mira2/replay.md): null = a genuine session. Test sessions are
+  // never in the patient's history or averages; therapists see them apart.
+  testMode?: 'replay' | 'experimental_webcam' | null;
+  testLabel?: string | null;
   // Session detail only: the patient's own AI movement scores per bout, by session exercise id.
   boutScores?: Record<string, BoutScore[]>;
   // The bout_scores request failed; the session itself still loaded.

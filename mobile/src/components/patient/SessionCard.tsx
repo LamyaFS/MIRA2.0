@@ -1,3 +1,4 @@
+import { testSessionLabel } from '@/lib/testSessions';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Badge } from '@/components/ui/Badge';
@@ -28,6 +29,7 @@ export function SessionCard({ session, onPress, patientName }: Props) {
     .filter((name): name is string => Boolean(name))
     .join(', ');
   const when = sessionDate(session);
+  const testLabel = testSessionLabel(session); // TESTING sessions (therapist lists only)
 
   return (
     <Card onPress={onPress} accessibilityLabel={`${patientName ? `${patientName}, ` : ''}Session on ${formatDate(when)}, ${SESSION_STATUS_LABELS[session.status]}`}>
@@ -52,6 +54,11 @@ export function SessionCard({ session, onPress, patientName }: Props) {
           {names}
         </Text>
       ) : null}
+      {testLabel ? (
+        <Text style={[typography.small, styles.test]} numberOfLines={2}>
+          {testLabel}
+        </Text>
+      ) : null}
     </Card>
   );
 }
@@ -59,4 +66,5 @@ export function SessionCard({ session, onPress, patientName }: Props) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   text: { flex: 1 },
+  test: { fontWeight: '700' },
 });

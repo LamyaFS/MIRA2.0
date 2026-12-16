@@ -5,7 +5,8 @@
 // Input (JSON), nothing else accepted:
 //   { action, session_id, sequence_number?, sets_completed?, repetitions_completed? }
 //   action: start_exercise | complete_exercise | skip_exercise | complete_session | end_session
-//   MIRA2: { action: "start_set_attempt", session_id, sequence_number, set_number, camera_source, assessment_mode }
+//   MIRA2: { action: "start_set_attempt", session_id, sequence_number, set_number, camera_source, assessment_mode,
+//            test_label? }   (test_label: replay / experimental tests only, docs/mira2/replay.md)
 //          { action: "finalize_set_attempt", attempt_id, outcome, actual_reps?, predicted_exercise?, confidence?,
 //            expected_probability?, margin?, score_unavailable_reason? }   (idempotent)
 //          record_bout_score also takes set_attempt_id (bout provisional until finalize)
@@ -173,6 +174,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         ? await admin.rpc("start_set_attempt", {
           p_caller_profile_id: caller.id, p_session_id: r.sessionId, p_sequence_number: r.sequenceNumber,
           p_set_number: r.setNumber, p_camera_source: r.cameraSource, p_assessment_mode: r.assessmentMode,
+          p_test_label: r.testLabel,
         })
         : await admin.rpc("finalize_set_attempt", {
           p_caller_profile_id: caller.id, p_attempt_id: r.attemptId, p_outcome: r.outcome, p_actual_reps: r.actualReps,

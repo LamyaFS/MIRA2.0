@@ -7,6 +7,7 @@
 // set attempts, each attempt is listed (verified / wrong exercise / retry) with
 // its own bouts, and the full (Kinect) or limited (laptop camera) assessment.
 
+import { testSessionLabel, TEST_SECTION_TITLE } from '@/lib/testSessions';
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -58,6 +59,11 @@ export default function TherapistSessionDetailScreen() {
                 <Text style={typography.caption}>
                   {completed} of {item.exercises.length} exercises completed
                 </Text>
+                {testSessionLabel(item) ? (
+                  <Text style={typography.subheading}>
+                    {TEST_SECTION_TITLE}: {testSessionLabel(item)}. Not a patient assessment.
+                  </Text>
+                ) : null}
               </Card>
 
               <SectionHeader title="Exercises" />

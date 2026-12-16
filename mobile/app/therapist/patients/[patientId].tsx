@@ -5,6 +5,7 @@
 // "Remove Patient" ends only this therapist's relationship (remove-patient Edge
 // Function); the patient's account and history are preserved.
 
+import { splitTestSessions, TEST_SECTION_TITLE } from '@/lib/testSessions';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -138,7 +139,9 @@ Their previous rehabilitation history will be preserved.`,
           const { patient } = data;
           const active = data.assignments.filter((item) => item.isActive);
           const past = data.assignments.filter((item) => !item.isActive);
-          const summary = computeProgressSummary(data.sessions);
+          // Replay / experimental tests are never part of the patient's summary or averages.
+          const { genuine: sessions, tests } = splitTestSessions(data.sessions);
+          const summary = computeProgressSummary(sessions);
 
           return (
             <View style={styles.sections}>
@@ -200,10 +203,10 @@ Their previous rehabilitation history will be preserved.`,
               </StatRow>
 
               <SectionHeader title="Recent Sessions" />
-              {data.sessions.length === 0 ? (
+              {sessions.length === 0 ? (
                 <EmptyState title="No sessions yet" message="This patient's sessions will appear here." />
               ) : (
-                data.sessions.slice(0, 3).map((session) => (
+                sessions.slice(0, 3).map((session) => (
                   <SessionCard
                     key={session.id}
                     session={session}
@@ -213,6 +216,21 @@ Their previous rehabilitation history will be preserved.`,
                   />
                 ))
               )}
+              {tests.length > 0 ? (
+                <>
+                  <SectionHeader title={TEST_SECTION_TITLE} />
+                  <InfoNote message="Not patient assessments: not part of the summary above." />
+                  {tests.slice(0, 3).map((session) => (
+                    <SessionCard
+                      key={session.id}
+                      session={session}
+                      onPress={() =>
+                        router.push({ pathname: '/therapist/sessions/[sessionId]', params: { sessionId: session.id } })
+                      }
+                    />
+                  ))}
+                </>
+              ) : null}
 
               <SectionHeader title="Recent AI Feedback" />
               {summary.recentFeedback.length === 0 ? (

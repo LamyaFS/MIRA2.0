@@ -209,7 +209,7 @@ const fin = (over: Record<string, unknown> = {}) => ({ action: "finalize_set_att
 
 test("start_set_attempt", () => {
   assert.deepEqual(validateStartAttempt(start()), { ok: true, request: { action: "start_set_attempt", sessionId: SESSION,
-    sequenceNumber: 1, setNumber: 1, cameraSource: "kinect_v2", assessmentMode: "full" } });
+    sequenceNumber: 1, setNumber: 1, cameraSource: "kinect_v2", assessmentMode: "full", testLabel: null } });
   assert.equal(startCode(start({ camera_source: "webcam", assessment_mode: "limited" })), "ok");
   assert.equal(startCode(start({ camera_source: "webcam" })), "invalid_request", "webcam is never full");
   assert.equal(startCode(start({ camera_source: "phone" })), "invalid_request");

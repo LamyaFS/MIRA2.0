@@ -227,13 +227,20 @@ export function validateBoutScoreRequest(
 // is the robot's own and that "verified" needs a full assessment).
 export const START_SET_ATTEMPT = "start_set_attempt";
 export const FINALIZE_SET_ATTEMPT = "finalize_set_attempt";
-export const START_ATTEMPT_KEYS = ["action", "session_id", "sequence_number", "set_number", "camera_source", "assessment_mode"] as const;
+export const START_ATTEMPT_KEYS = [
+  "action", "session_id", "sequence_number", "set_number", "camera_source", "assessment_mode", "test_label",
+] as const;
 export const FINALIZE_ATTEMPT_KEYS = [
   "action", "attempt_id", "outcome", "actual_reps", "predicted_exercise", "confidence",
   "expected_probability", "margin", "score_unavailable_reason",
 ] as const;
-export const CAMERA_SOURCES = ["kinect_v2", "webcam"] as const;
-export const ASSESSMENT_MODES = ["full", "limited", "manual"] as const;
+// replay / recording: recorded Kinect data replayed through the models (TESTING;
+// docs/mira2/replay.md). Always assessment mode "replay"; never a patient's assessment.
+export const CAMERA_SOURCES = ["kinect_v2", "webcam", "replay", "recording"] as const;
+export const ASSESSMENT_MODES = ["full", "limited", "manual", "replay", "experimental_webcam"] as const;
+export const REPLAY_SOURCES = ["replay", "recording"] as const;
+export const TEST_MODES = ["replay", "experimental_webcam"] as const;
+const TEST_LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,119}$/;
 export const FINAL_OUTCOMES = [
   "verified", "wrong_exercise", "uncertain", "insufficient_tracking", "unverified_manual", "abandoned",
 ] as const;
@@ -245,6 +252,7 @@ export interface StartAttemptRequest {
   setNumber: number;
   cameraSource: (typeof CAMERA_SOURCES)[number] | null;
   assessmentMode: (typeof ASSESSMENT_MODES)[number];
+  testLabel: string | null; // test modes only: what was replayed
 }
 
 export interface FinalizeAttemptRequest {
@@ -275,12 +283,20 @@ export function validateStartAttempt(
   // null = no camera at all: only a manual attempt
   if (cam === null ? mode !== "manual" : !(CAMERA_SOURCES as readonly unknown[]).includes(cam)) return bad;
   if (cam === "webcam" && mode === "full") return bad; // no depth: never a full assessment
+  const replaySource = (REPLAY_SOURCES as readonly unknown[]).includes(cam);
+  if ((mode === "replay") !== replaySource) return bad; // replayed data is always (only) a replay test
+  if (mode === "experimental_webcam" && cam !== "webcam") return bad;
+  const label = body.test_label ?? null;
+  if (label !== null) {
+    if (typeof label !== "string" || !TEST_LABEL_PATTERN.test(label)) return bad;
+    if (!(TEST_MODES as readonly unknown[]).includes(mode)) return bad;
+  }
   return {
     ok: true,
     request: {
       action: START_SET_ATTEMPT, sessionId: body.session_id, sequenceNumber: body.sequence_number,
       setNumber: body.set_number, cameraSource: cam as StartAttemptRequest["cameraSource"],
-      assessmentMode: mode as StartAttemptRequest["assessmentMode"],
+      assessmentMode: mode as StartAttemptRequest["assessmentMode"], testLabel: label as string | null,
     },
   };
 }

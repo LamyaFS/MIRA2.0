@@ -9,11 +9,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { AdminItem } from '../admin/visibility';
+import type { PoseClient } from '../mira2/poseClient';
 import { loadNetworkAgent } from '../network/agent';
 import type { AdminSession, NetworkAgent } from '../network/types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { PinPrompt } from './PinPrompt';
+import { ReplayPanel } from './ReplayPanel';
 import { WifiSettings } from './WifiSettings';
 
 const HOLD_MS = 1500;
@@ -27,7 +29,9 @@ type View =
   | 'confirm-unlink'
   | 'pin-unlink'
   | 'unlinking'
-  | 'unlink-failed';
+  | 'unlink-failed'
+  | 'pin-replay'
+  | 'replay';
 
 type UnlinkResult = { ok: true } | { ok: false; message: string };
 
@@ -40,10 +44,13 @@ interface Props {
   // Settings directly; still PIN-protected.
   request?: 'wifi' | null;
   onRequestHandled?: () => void;
+  // TESTING: the pose service, for "Testing: replay" (signed-in MIRA 2.0 kiosks only).
+  replayPose?: PoseClient | null;
 }
 
-export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = null, onRequestHandled }: Props) {
+export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = null, onRequestHandled, replayPose = null }: Props) {
   const canSignOut = items.includes('signout');
+  const canReplay = canSignOut && replayPose !== null;
   const canUnlink = items.includes('unlink') && onUnlink !== undefined;
   const [view, setView] = useState<View>('closed');
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
@@ -130,6 +137,11 @@ export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = nu
                     <Icon name="link" /> Unlink patient <Icon name="lock" className="admin-item-lock" />
                   </button>
                 ) : null}
+                {canReplay ? (
+                  <button className="btn btn-outline admin-item" onClick={() => setView('pin-replay')}>
+                    <Icon name="eye" /> Testing: replay <Icon name="lock" className="admin-item-lock" />
+                  </button>
+                ) : null}
                 {canSignOut ? (
                   <button className="btn btn-outline admin-item" onClick={() => setView('pin-signout')}>
                     <Icon name="xCircle" /> Sign out this kiosk <Icon name="lock" className="admin-item-lock" />
@@ -177,6 +189,25 @@ export function AdminMenu({ items, deviceName, onSignOut, onUnlink, request = nu
               }
             />
           ) : null}
+
+          {view === 'pin-replay' && canReplay ? (
+            <PinPrompt
+              agent={agent}
+              purpose="Testing: replay"
+              onCancel={close}
+              onUnlocked={(unlocked) => {
+                if (agent) void agent.lock(unlocked).catch(() => undefined);
+                setView('replay');
+              }}
+              devBypass={
+                import.meta.env.DEV
+                  ? { label: 'Open without PIN (development build only)', onUse: () => setView('replay') }
+                  : undefined
+              }
+            />
+          ) : null}
+
+          {view === 'replay' && canReplay && replayPose ? <ReplayPanel pose={replayPose} onClose={close} /> : null}
 
           {view === 'confirm-unlink' && canUnlink ? (
             <ConfirmDialog

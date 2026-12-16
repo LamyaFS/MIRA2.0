@@ -3,7 +3,7 @@
 // status from the pose service and what each can do. Staff switch it with a
 // tap; it never switches by itself and cannot switch during a set.
 
-import { capabilityText, cameraErrorText, SOURCE_NAMES, CAMERA_SOURCES, type CameraSourceId, type CameraStatus } from '../camera/cameras';
+import { capabilityText, cameraErrorText, SOURCE_NAMES, LIVE_CAMERAS, type CameraSourceId, type CameraStatus } from '../camera/cameras';
 import { Icon } from './Icon';
 
 interface Props {
@@ -37,7 +37,8 @@ export function CameraCard({ status, reachable, remembered, switching, error, di
         </p>
       ) : null}
       <div className="camera-options" role="radiogroup" aria-label="Camera source">
-        {CAMERA_SOURCES.map((id) => {
+        {/* Replay sources are testing only: chosen from the staff panel, never here. */}
+        {LIVE_CAMERAS.map((id) => {
           const source = status?.sources.find((s) => s.id === id) ?? null;
           const active = status?.active === id;
           const available = source?.available ?? false;

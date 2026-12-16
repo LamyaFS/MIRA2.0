@@ -1,5 +1,6 @@
 // Therapist Sessions: sessions of actively linked patients (RLS-limited).
 
+import { splitTestSessions, TEST_SECTION_TITLE } from '@/lib/testSessions';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -26,9 +27,11 @@ export default function TherapistSessionsScreen() {
   useRefreshOnFocus(sessions.refresh);
   const [filter, setFilter] = useState<Filter>('all');
 
+  // Replay / experimental tests are listed apart, never mixed with patients' sessions.
+  const split = useMemo(() => (sessions.data ? splitTestSessions(sessions.data) : null), [sessions.data]);
   const filtered = useMemo(
-    () => (filter === 'all' ? sessions.data : sessions.data?.filter((session) => session.status === filter)),
-    [sessions.data, filter],
+    () => (filter === 'all' ? split?.genuine : split?.genuine.filter((session) => session.status === filter)),
+    [split, filter],
   );
 
   return (
@@ -61,6 +64,25 @@ export default function TherapistSessionsScreen() {
           )
         }
       </ResourceState>
+
+      {split && split.tests.length > 0 ? (
+        <View style={styles.list}>
+          <Text style={typography.heading} accessibilityRole="header">
+            {TEST_SECTION_TITLE}
+          </Text>
+          <Text style={typography.caption}>Not patient assessments: never in a patient's history or averages.</Text>
+          {split.tests.map((session) => (
+            <SessionCard
+              key={session.id}
+              session={session}
+              patientName={session.patientName}
+              onPress={() =>
+                router.push({ pathname: '/therapist/sessions/[sessionId]', params: { sessionId: session.id } })
+              }
+            />
+          ))}
+        </View>
+      ) : null}
     </ScreenContainer>
   );
 }

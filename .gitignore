@@ -262,3 +262,6 @@ admin-pin*
 
 # MIRA2 development simulation: local test artifacts (screenshots, videos, logs)
 /testing/
+
+# Kinect session recordings (keypoints and depth samples of people; never commit)
+/recordings/

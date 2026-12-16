@@ -52,7 +52,11 @@ async function exactCount(query: PromiseLike<{ count: number | null; error: unkn
 
 function countCompletedSessions(): Promise<number> {
   return exactCount(
-    supabase.from('rehab_sessions').select('id', { count: 'exact', head: true }).eq('status', 'completed'),
+    supabase
+      .from('rehab_sessions')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'completed')
+      .is('test_mode', null), // tests (replay / experimental) are not sessions completed
   );
 }
 

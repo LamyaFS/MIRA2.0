@@ -47,18 +47,21 @@ class TrackedPerson:
     joints: dict[int, tuple[float, float, float]]
     visible: frozenset[int]
     lifted: object | None = None  # MIRA15 lift (depth cameras with the scorer only)
+    # Session recorder only ([recorder] enabled): (patches (17, P, P) uint16 mm, origins (17, 2)).
+    depth_patches: tuple | None = None
 
 
 @dataclass(frozen=True)
 class Observation:
     t: float
-    source: str  # kinect_v2 | webcam | synthetic
+    source: str  # kinect_v2 | webcam | synthetic | replay | recording (testing)
     depth: bool  # metric 3D joints available
     persons: int  # people the tracker reported in this frame
     people: tuple[TrackedPerson, ...] = ()
     image_size: tuple[int, int] = (512, 424)  # width, height
     face_image: np.ndarray | None = None  # BGR, for face recognition (this frame only)
     to_face_px: Callable[[np.ndarray], np.ndarray] | None = None  # image px (N, 2) -> face_image px, NaN if unknown
+    intrinsics: object | None = None  # kinect_yolo.Intrinsics of the depth image (depth cameras)
 
 
 # A standing person facing the camera (metres, Y DOWN), with X following

@@ -3,6 +3,7 @@
 // never device_id, a session exercise's assignment_id, created_by_therapist_id,
 // onboarding security fields or Auth data.
 
+import { parseTestMode } from '@/lib/testSessions';
 import { toAppError } from '@/lib/errors';
 import {
   asArray,
@@ -33,7 +34,7 @@ export const ASSIGNMENT_COLUMNS =
   'exercise:exercises(code, name, description, instructions, category)';
 
 export const SESSION_COLUMNS =
-  'id, status, created_at, started_at, completed_at, ' +
+  'id, status, created_at, started_at, completed_at, test_mode, test_label, ' +
   'session_exercises(id, sequence_number, prescribed_sets, prescribed_repetitions, ' +
   'prescribed_instructions, sets_completed, repetitions_completed, status, started_at, completed_at, ' +
   'exercise:exercises(name, code), ' +
@@ -126,6 +127,8 @@ export function parseSession(value: unknown): RehabSession {
     createdAt: reqString(record, 'created_at'),
     startedAt: optString(record, 'started_at'),
     completedAt: optString(record, 'completed_at'),
+    testMode: parseTestMode(record.test_mode),
+    testLabel: optString(record, 'test_label'),
     exercises: asArray(record.session_exercises)
       .map(parseSessionExercise)
       .sort((a, b) => a.sequenceNumber - b.sequenceNumber),

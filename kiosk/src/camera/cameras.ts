@@ -9,12 +9,21 @@
 //   kiosk also disables the buttons).
 // * Webcam (RGB only): no movement scores and no exercise recognition; camera
 //   counting only for the exercises the service lists in repCounting.
+// * Replay sources (TESTING, docs/mira2/replay.md): recorded Kinect data played
+//   through the real models. Listed by the service with testing = true, chosen
+//   only from the staff "Testing: replay" panel (never on the camera card), and
+//   their sets are saved as assessment mode "replay", never as a patient's.
 
 import { isFiniteNumber, isRecord, type PoseClient } from '../mira2/poseClient.ts';
 import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
 
-export const CAMERA_SOURCES = ['kinect_v2', 'webcam'] as const;
+export const LIVE_CAMERAS = ['kinect_v2', 'webcam'] as const;
+export const REPLAY_SOURCES = ['replay', 'recording'] as const;
+export const CAMERA_SOURCES = [...LIVE_CAMERAS, ...REPLAY_SOURCES] as const;
 export type CameraSourceId = (typeof CAMERA_SOURCES)[number];
+export type LiveCameraId = (typeof LIVE_CAMERAS)[number];
+export const isReplaySource = (v: unknown): v is (typeof REPLAY_SOURCES)[number] =>
+  (REPLAY_SOURCES as readonly unknown[]).includes(v);
 export type CameraState = 'stopped' | 'starting' | 'running' | 'failed';
 const STATES: readonly string[] = ['stopped', 'starting', 'running', 'failed'];
 
@@ -24,6 +33,7 @@ export interface CameraSource {
   depth: boolean;
   label: string;
   index: number | null;
+  testing: boolean; // replay of recorded data (staff testing panel only)
 }
 
 export interface CameraCapabilities {
@@ -54,7 +64,10 @@ export function parseCameras(value: unknown): CameraStatus | null {
     if (!isRecord(s) || !isCameraSource(s.id) || typeof s.available !== 'boolean' || typeof s.depth !== 'boolean') return null;
     if (typeof s.label !== 'string') return null;
     if (sources.some((known) => known.id === s.id)) return null;
-    sources.push({ id: s.id, available: s.available, depth: s.depth, label: s.label, index: isFiniteNumber(s.index) ? s.index : null });
+    if (s.testing !== undefined && typeof s.testing !== 'boolean') return null;
+    // A replay source is always a testing source, whatever the service says.
+    const testing = s.testing === true || isReplaySource(s.id);
+    sources.push({ id: s.id, available: s.available, depth: s.depth, label: s.label, index: isFiniteNumber(s.index) ? s.index : null, testing });
   }
   const c = value.capabilities;
   if (!isRecord(c) || typeof c.depth !== 'boolean' || typeof c.exerciseRecognition !== 'boolean' || typeof c.scoring !== 'boolean') return null;
@@ -78,6 +91,8 @@ export function parseCameras(value: unknown): CameraStatus | null {
 export const SOURCE_NAMES: Record<CameraSourceId, string> = {
   kinect_v2: 'Kinect v2 — RGB and depth',
   webcam: 'Laptop camera — RGB only',
+  replay: 'Replay — recorded Kinect data (testing)',
+  recording: 'Replay — recorded MIRA Kinect session (testing)',
 };
 
 const ERROR_TEXT: Record<string, string> = {
@@ -86,6 +101,7 @@ const ERROR_TEXT: Record<string, string> = {
   kinect_no_frames: 'The Kinect v2 is connected but is not sending pictures. Check its power and USB 3.0 cable.',
   webcam_read_failed: 'The laptop camera stopped sending pictures.',
   tracker_unavailable: 'The person tracker could not be started on this computer.',
+  replay_not_selected: 'Replay: choose a recording first (Testing: replay).',
 };
 
 export function cameraErrorText(error: string | null): string | null {
@@ -97,6 +113,9 @@ export function cameraErrorText(error: string | null): string | null {
 export function capabilityText(status: Pick<CameraStatus, 'active' | 'capabilities'>): string {
   if (status.active === null) return 'No camera is running.';
   const c = status.capabilities;
+  if (isReplaySource(status.active)) {
+    return 'REPLAY — recorded Kinect data, not a live patient. Results are saved as a test, never as a patient assessment.';
+  }
   if (status.active === 'webcam' || !c.depth) {
     return 'Laptop camera: movement scores and exercise recognition are not available. Repetitions are counted by camera only for some exercises.';
   }
@@ -110,13 +129,19 @@ export function capabilityText(status: Pick<CameraStatus, 'active' | 'capabiliti
 
 // 'full': depth + recognition (sets are verified); 'limited': RGB only (no
 // recognition, no scores; finalized as unverified_manual / no_depth);
-// 'manual': no camera information at all.
-export type AssessmentMode = 'full' | 'limited' | 'manual';
+// 'manual': no camera information at all; 'replay': recorded Kinect data
+// through the real models (verified like 'full', saved as a TEST).
+export type AssessmentMode = 'full' | 'limited' | 'manual' | 'replay';
 
 export function assessmentMode(status: CameraStatus | null): AssessmentMode {
   if (!status || status.state !== 'running' || status.active === null) return 'manual';
-  return status.capabilities.depth && status.capabilities.exerciseRecognition ? 'full' : 'limited';
+  const recognition = status.capabilities.depth && status.capabilities.exerciseRecognition;
+  if (isReplaySource(status.active)) return recognition ? 'replay' : 'manual';
+  return recognition ? 'full' : 'limited';
 }
+
+// Modes whose sets go through exercise recognition (/v1/verify).
+export const verifiesSets = (mode: AssessmentMode): boolean => mode === 'full' || mode === 'replay';
 
 export function cameraCounts(status: CameraStatus | null, code: string): boolean {
   return status !== null && status.state === 'running' && (status.capabilities.repCounting as string[]).includes(code);
@@ -134,13 +159,14 @@ export interface KeyValueStore {
 export function rememberedSource(store: KeyValueStore | null): CameraSourceId | null {
   try {
     const value = store?.getItem(CAMERA_STORAGE_KEY) ?? null;
-    return isCameraSource(value) ? value : null;
+    return isCameraSource(value) && !isReplaySource(value) ? value : null;
   } catch {
     return null;
   }
 }
 
 export function rememberSource(store: KeyValueStore | null, source: CameraSourceId): void {
+  if (isReplaySource(source)) return; // a replay is never remembered as the camera
   try {
     store?.setItem(CAMERA_STORAGE_KEY, source);
   } catch {
@@ -179,6 +205,9 @@ export function checkBeforeStart(status: CameraStatus | null, reachable: boolean
   if (status.state === 'starting') return { ok: false, message: 'The camera is starting. Please wait a moment.' };
   if (status.state !== 'running' || status.active === null) {
     return { ok: false, message: cameraErrorText(status.error) ?? 'No camera is running. Choose a camera first.' };
+  }
+  if (isReplaySource(status.active)) {
+    return { ok: true, notice: 'REPLAY — recorded Kinect data, not a live patient. This session is saved as a test.' };
   }
   if (remembered && remembered !== status.active) {
     const rememberedSource = status.sources.find((s) => s.id === remembered);

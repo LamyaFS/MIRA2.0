@@ -92,7 +92,14 @@ class CameraService:
     def __init__(self, hub: SlotHub, open_source: Callable[[str], ObservationSource],
                  probe: Callable[[str], bool], faces=None, webcam_index: int = 0, scoring: bool = False,
                  retry_seconds: float = RETRY_SECONDS, watchdog: WatchdogSettings | None = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, testing_sources: dict[str, dict] | None = None,
+                 testing_available: Callable[[str], bool] | None = None,
+                 after_reset: Callable[[str | None], None] | None = None):
+        # Testing sources (replay.py: "replay", "recording"): recorded data, selected only
+        # through POST /v1/replay, listed with testing = true, never probed as cameras.
+        self.testing = dict(testing_sources or {})
+        self._testing_available = testing_available or (lambda source: False)
+        self._after_reset = after_reset
         self.hub = hub
         self.watchdog = watchdog or WatchdogSettings()
         self._clock = clock
@@ -127,7 +134,7 @@ class CameraService:
     # ------------------------------------------------------------ switching
     def select(self, source: str | None, wait_s: float = OPEN_WAIT_SECONDS) -> dict:
         """Stop the current camera, clear everything, start `source` (None: no camera)."""
-        if source is not None and source not in SOURCES and source != "synthetic":
+        if source is not None and source not in SOURCES and source not in self.testing and source != "synthetic":
             raise HubError(400, "invalid_request")
         with self._switch_lock:
             if self.hub.any_set_active():
@@ -239,9 +246,12 @@ class CameraService:
         self.hub.reset(source, self._depth(source))
         if self.faces is not None:
             self.faces.reset()
+        if self._after_reset is not None:
+            self._after_reset(source)
 
-    @staticmethod
-    def _depth(source: str | None) -> bool:
+    def _depth(self, source: str | None) -> bool:
+        if source in self.testing:
+            return bool(self.testing[source]["depth"])
         return source == "synthetic" or (source in SOURCES and SOURCES[source]["depth"])
 
     def _run(self, source: str, stop: threading.Event, opened: threading.Event) -> None:
@@ -331,6 +341,9 @@ class CameraService:
             if source == "webcam":
                 entry["index"] = self._webcam_index
             sources.append(entry)
+        for source, info in self.testing.items():
+            sources.append({"id": source, "available": self._testing_available(source), "depth": info["depth"],
+                            "label": info["label"], "testing": True})
         return {"v": 1, "active": active, "state": state, "error": error, "sources": sources,
                 "capabilities": self.capabilities(active), **self.liveness()}
 

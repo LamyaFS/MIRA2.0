@@ -116,6 +116,8 @@ Switch the camera card to Kinect (no session running).
 | B10 | Two-patient group on the Kinect: separate scores, nothing on the shared screen | |
 | B11 | Unplug the Kinect for 10 s: reconnect banner, automatic reopen, active sets interrupted, no stale counts | |
 | B12 | Session summary and therapist app match what happened | |
+| B13 | Record sessions: set `[recorder] enabled = true` in `pose-service/config.ini`, restart the pose service (`/v1/health` shows `recorder: true`) and run B4–B10 with it on. Afterwards `C:\Projects\MIRA2\recordings` holds `.npz` + `.json` per session (no images, no face data); record the file names | |
+| B14 | Replay a recording: in the dashboard, admin gear → Testing: replay → choose a `recordings/...` entry; banner "REPLAY — recorded Kinect data, not a live patient"; run one exercise with a test account; reps, recognition and MIRA15 should be close to the live values of the same set; the therapist app lists it under "Test / experimental" | |
 
 Record the recognition confidences and MIRA15 values from B5–B8: they are the
 first evidence for the provisional thresholds (`docs/mira2/model-audit.md`).
