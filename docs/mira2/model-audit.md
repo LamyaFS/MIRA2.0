@@ -60,14 +60,23 @@ Training source: `kimore_stgcn_yolo12.ipynb` (user's Downloads; cells cited belo
 - **In-sample TS MAE: 1.90 / 50** (E1 2.96, E2 1.34, E3 1.48, E4 1.08, E5 2.67). This is **not accuracy**: the deployed models were trained on all KIMORE participants.
 - **What it shows:** joint order, axes, exercise index and score scaling are wired as in training. A wiring error gives errors near the constant-guess level (model card: 8.26). The release's own in-sample figure is 1.49 for seed 145 alone.
 
-### Open questions for Sara (not guessed)
+### Decisions (2026-12-16, made in MIRA2 without waiting for Sara, at the user's request)
 
-1. **Which ensemble is meant for deployment?** The release's `integration/INTEGRATION_GUIDE.md` and `ScoringService.DEFAULT_RUN_DIRS` name an 8-model PO/CF/TS ensemble: `runs/ms_fold0..4` + `ms_all_seed145..147` (multi_small; TS MAE 5.3 in 5-fold CV). The Jetson, and therefore MIRA2, uses `runs/all_seed145..147` (joint mode, TS only).
-   - Neither matches the model card's evaluated models (`runs/joint_fold0..4`, not in this release).
-   - The `all_seed` runs were trained on all participants with a fixed 86 epochs, so **no held-out accuracy exists for the deployed models themselves**. The 5-fold MAE 5.39 is the training *recipe's* figure.
-   - Confirm `all_seed145-147` is intended, or approve switching to the `ms_*` ensemble (a configuration change plus new pins; no retraining).
-2. **YOLO input resolution.** Is 512×424 registered colour (the Windows Kinect SDK path) acceptable, or must MIRA15 have the 1920×1080 colour image as on the Jetson? The model card already notes that the YOLO + depth degradation has not been measured.
-3. **MIRA15 accuracy figure to quote.** Still "TBD from Sara".
+1. **Ensemble: the release's deployed 8-model ensemble** (`runs/ms_fold0..4` + `ms_all_seed145..147`,
+   `configs/multi_small.yaml`), as named in `integration/INTEGRATION_GUIDE.md` and
+   `ScoringService.DEFAULT_RUN_DIRS`. Evidence: the guide's 5-fold participant-independent CV
+   (TS MAE 5.3, R² 0.44) is at least as good as the joint recipe behind `all_seed` (5.39, R² 0.43;
+   `all_seed` itself has no held-out result), and it is the release author's deployment choice.
+   Verified on the 74 genuine KIMORE Testing recordings through MIRA2's adapter (GPU, real pose
+   service running): 74/74 valid; per bout median 584 ms (p95 702) vs 286 ms for `all_seed`;
+   agreement with `all_seed` r = 0.973, MAE 1.88 TS points. Scoring runs once per bout of 5
+   repetitions in the background, so 0.6 s is well within real time for up to 3 patients.
+   All 40 checkpoints are SHA-256 pinned in `config.ini` (computed from the release copy whose
+   `all_seed` files matched the Jetson pins). No accuracy figure is quoted in the report.
+2. **Input image: the registered 512×424 Kinect image stays** for now. The guide specifies the
+   1920×1080 colour image with depth registered to it; switching the Windows Kinect path cannot be
+   tested without the Kinect. Session B records sessions (`[recorder]`) so both can be compared.
+3. **Accuracy figures:** none quoted (user decision).
 
 ## 3. Set verification (`verification.py`)
 
