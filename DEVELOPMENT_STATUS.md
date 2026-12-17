@@ -6,8 +6,8 @@ Resume point for development. Keep it short and current.
 
 Request: "MIRA 2.0 — Final Completion and Validation" plus LLM/voice support.
 Five parallel streams (pose, model audit, database+mobile, dashboard, voice),
-integrated and committed locally: da90122, c17ea5d, 93872e1, 11d2f6e, ac3bd42,
-e2fbddd, 523f4aa, a0b3bff. Physical plan: `docs/mira2/physical-testing-checklist.md`
+integrated and committed locally: e3bc561, 5f2b8eb, 77d0384, 3002a56, f465a86,
+9021807, cd48dd3, 4609716. Physical plan: `docs/mira2/physical-testing-checklist.md`
 (Session A laptop camera, Session B Kinect).
 
 Levels used below: **implemented** (code + automated tests), **simulated** (passed
@@ -30,7 +30,7 @@ camera and people), **clinical** (never claimed).
 | One-command start/stop | implemented; start→stop→start verified 2026-12-16 | `scripts\start-mira2.cmd`, `scripts\stop-mira2.cmd` |
 | Kinect path | not run | no Kinect connected on 2026-12-15 |
 
-Final automated results (2026-12-15, on a0b3bff + docs): pose 212 passed / 8 skipped
+Final automated results (2026-12-15, on 4609716 + docs): pose 212 passed / 8 skipped
 (211/1 with real models + KIMORE per the audit stream); dashboard 294/294, tsc, oxlint,
 build clean (no simulation code in the bundle); mobile 72/72 + tsc; pgTAP 711/711;
 Edge Function unit 57/57, integration 34/34; assistant 32, voice 39. Simulation on
@@ -38,15 +38,15 @@ the final code: individual 19/19, group2 42/42, group3 61/61, navigation 19/19,
 errors 57/57 (`testing/simulation/2026-12-15T15-53…16-12`).
 
 Laptop model testing (2026-12-16): KIMORE replay + Kinect session recorder built and
-run end to end (ca02971; `docs/mira2/replay.md`): real ST-GCN/MIRA15 on genuine
+run end to end (1654cad; `docs/mira2/replay.md`): real ST-GCN/MIRA15 on genuine
 recorded skeletons, saved as test mode `replay`, hidden from patients and averages.
-Offline webcam 3-D evaluation (79f409a; `docs/mira2/webcam3d-evaluation.md`):
+Offline webcam 3-D evaluation (5f90e60; `docs/mira2/webcam3d-evaluation.md`):
 MotionBERT-Lite on projected KIMORE skeletons; no exercise passes the proposed gates;
 live webcam scoring NOT enabled (awaiting the user's decision).
 
 ## Final state (2026-12-16, submission)
 
-Commits since the list above: ca02971, 79f409a, a88cd43, 2350566, 6c99d5f (all local).
+Commits since the list above: 1654cad, 5f90e60, b70172c, f10b877, f2d4779 (all local).
 Decisions (user, 2026-12-16): MIRA15 = release's 8-model ensemble (`ms_fold0-4` +
 `ms_all_seed145-147`, 40 SHA-256 pins); Kinect input stays 512×424; no MIRA15
 accuracy quoted; experimental webcam AI on for all exercises (MotionBERT-Lite,
@@ -54,7 +54,7 @@ labelled experimental, saved as test mode `experimental_webcam`, staff switch).
 Also done: remote staff alerts (DB + kiosk + mobile), Arabic STT option
 (whisper-ar on 8771), `whisper_all = false` (voice commands ~1.3 s).
 
-Final automated results (on 6c99d5f): pose 239 passed / 11 skipped; voice 45;
+Final automated results (on f2d4779): pose 239 passed / 11 skipped; voice 45;
 assistant 32; dashboard 308/308 + tsc + oxlint + build (no simulation in bundle);
 mobile 79/79 + tsc; Edge Function unit 63/63, integration 35/35; pgTAP 761/761.
 
@@ -62,7 +62,7 @@ Start/stop cycle verified 2026-12-16: start → stop (all owned processes stoppe
 ports 5173 and 8766–8771 free, Supabase untouched) → start; all services healthy;
 webcam 7.3 fps (`lowFrameRate`), experimental capability on, functions 401 without auth.
 
-### Submission pass (2026-12-16 evening): c212eca, 207ee33, b6a0e63, 3f4ab87
+### Submission pass (2026-12-16 evening): 0911d26, 5942eee, b850d8e, cfdf2b8
 
 * **Rest freeze — found and fixed.** supabase-js repeats `SIGNED_IN` for the same user
   when the tab becomes visible again; the app reloaded on it and remounted the running
@@ -88,6 +88,14 @@ webcam 7.3 fps (`lowFrameRate`), experimental capability on, functions 401 witho
   63/63. Not reproduced there: a second Supabase stack (same project ports; the same
   migrations pass pgTAP 766/766 on the main stack), live camera (one webcam), voice
   models (downloaded by `setup-voice.ps1`). Same computer, not another one.
+
+### Repository history cleanup (2026-12-17)
+
+The history was rewritten before release: personal Windows paths removed from five files
+(KIMORE dataset location → `<KIMORE folder>`) and commit identities set to the GitHub
+no-reply address. Code, messages and dates are unchanged; every commit hash changed and the
+hashes in this file were updated. A backup bundle of the previous history is kept locally,
+outside the repository.
 
 Final automated results (main repo): pose 240/11 skipped; voice 45; assistant 32;
 dashboard 312/312; mobile 80/80; pgTAP 766/766; Edge Function unit 63/63,
@@ -155,9 +163,9 @@ loading is mandatory.
 
 | Stream | Owns | Status |
 |---|---|---|
-| Pose service | `pose-service/**` | built (23e01ec): 151 passed / 4 skipped (111 before); 155/155 with real models (ST-GCN, KIMORE, MIRA15). `check` with MIRA15 OK. Live: webcam capture + GPU YOLO/ByteTrack ~31 ms/frame; laptop webcam 7.3 fps = camera-limited (see "Webcam frame rate"); opt-in `webcam_fourcc` (41a8f6e); Kinect path not run (no Kinect connected) |
-| Database + Edge Functions | `supabase/**`, `scripts/seed*` | built (f3bea09): 7 migrations, 4 new functions + `kiosk-session` extended, local demo seed |
-| Dashboard | `kiosk/**` | built (6d95598): 260/260 tests (185 before), typecheck, lint, build clean; run live against the local stack (see Integration). Group resume after reload (7d37446); waits for finalize before complete/skip/end (363e691); empty-lobby text (1f4dabf). Open: no stall check in group mode |
+| Pose service | `pose-service/**` | built (ad2e304): 151 passed / 4 skipped (111 before); 155/155 with real models (ST-GCN, KIMORE, MIRA15). `check` with MIRA15 OK. Live: webcam capture + GPU YOLO/ByteTrack ~31 ms/frame; laptop webcam 7.3 fps = camera-limited (see "Webcam frame rate"); opt-in `webcam_fourcc` (f91f9d2); Kinect path not run (no Kinect connected) |
+| Database + Edge Functions | `supabase/**`, `scripts/seed*` | built (123ff8c): 7 migrations, 4 new functions + `kiosk-session` extended, local demo seed |
+| Dashboard | `kiosk/**` | built (d7d56e6): 260/260 tests (185 before), typecheck, lint, build clean; run live against the local stack (see Integration). Group resume after reload (e93a277); waits for finalize before complete/skip/end (d0accec); empty-lobby text (6725f0c). Open: no stall check in group mode |
 | Mobile | `mobile/**` | built: 71/71 node tests, typecheck clean, Android bundle builds; `mobile/.env` points at the laptop LAN IP; not yet run on a phone |
 
 ## Test results (after integration, re-run by the main session 2026-12-13 evening)
@@ -190,7 +198,7 @@ robot, real `robot-lobby` calls as patients):
   enrollment and recognition, supervised assignment with a person, exercise
   sets, set attempts + finalize, therapist/patient app on a phone, navigation
   simulation from the app.
-* Fixed during integration (7d37446): local email sign-in was disabled by the
+* Fixed during integration (e93a277): local email sign-in was disabled by the
   CLI (`[auth.email] enable_signup`); lobby `rate_limited` under React
   StrictMode; participants parser rejected webcam `null` rep counts ("Camera not
   available"); a group member session shown as an individual session after a
@@ -217,7 +225,7 @@ robot, real `robot-lobby` calls as patients):
 * Every individual and group workflow must run end to end without scoring.
 * Exact MIRA15 files, layout and config: `docs/mira2/pose-service.md` → "MIRA15 installation".
 
-## Set attempts: terminal state before an exercise ends (363e691, 2026-12-13 night)
+## Set attempts: terminal state before an exercise ends (d0accec, 2026-12-13 night)
 
 * Migration `20261213150000` (applied to the local stack with `migration up`,
   no reset): `complete_exercise` is refused with `attempts_not_final` while the
@@ -244,7 +252,7 @@ robot, real `robot-lobby` calls as patients):
 * Likely cause: DirectShow negotiating an uncompressed 720p mode (~7.5 fps on
   many laptop webcams; 30 fps only as MJPG), or auto-exposure in dim light.
   Not confirmed: that needs the camera, which the running service was using.
-* Opt-in fix (41a8f6e): `[camera] webcam_fourcc = MJPG` (same resolution, so
+* Opt-in fix (f91f9d2): `[camera] webcam_fourcc = MJPG` (same resolution, so
   tracking and identity inputs are unchanged; falls back to the driver format).
   The open log line now reports the negotiated format and driver fps.
   Default stays empty (unchanged) until tried: checklist W.5.
@@ -321,7 +329,7 @@ and returned to the plan ("Continue Session"); minor clipping at 1280×800.
 * 21:04 Dubai: all three running streams were stopped by a usage limit, resumed after reset.
 * Physical Kinect validation: not done (planned for tomorrow).
 * Fixed 2026-12-13 night: exercise completion requires finalized attempts
-  (363e691); empty lobby text (1f4dabf); webcam fps diagnosed (41a8f6e).
+  (d0accec); empty lobby text (6725f0c); webcam fps diagnosed (f91f9d2).
 * Remaining limitations:
   - no stall check in group mode;
   - navigation only for a robot-linked patient (simulation only);
