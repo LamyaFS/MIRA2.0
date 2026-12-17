@@ -61,6 +61,17 @@ foreach ($p in $pins) {
 }
 Write-Host "models  $($pins.Count) MIRA15 checkpoints verified against the config pins"
 
+# Licence notices and per-file checksums travel with the checkpoints.
+Copy-Item (Join-Path $Root 'docs\mira2\third-party-models.md') (Join-Path $M 'THIRD_PARTY_NOTICES.md')
+Push-Location (Join-Path $Stage 'MIRA2')
+$sums = Get-ChildItem -Recurse -File models | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object FullName | ForEach-Object {
+  $rel = (Resolve-Path -Relative $_.FullName).TrimStart('.', '\').Replace('\', '/')
+  '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $rel }
+Pop-Location
+[IO.File]::WriteAllLines((Join-Path $M 'SHA256SUMS.txt'), [string[]]$sums)
+[IO.File]::WriteAllLines((Join-Path $Root 'docs\mira2\model-checksums.txt'), [string[]]$sums)
+Write-Host "models  $($sums.Count) files listed in models\SHA256SUMS.txt (copy: docs\mira2\model-checksums.txt)"
+
 $Mod = Join-Path $Out 'MIRA2-models.zip'
 Remove-Item -Force -ErrorAction SilentlyContinue $Mod
 Push-Location $Stage
