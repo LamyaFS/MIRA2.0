@@ -84,7 +84,7 @@ export function fetchSessions(limit = 50): Promise<RehabSession[]> {
     const { data, error } = await supabase
       .from('rehab_sessions')
       .select(SESSION_COLUMNS)
-      .is('test_mode', null) // replay / experimental tests are never the patient's history
+      .is('test_mode', null) // replay tests are never the patient's history
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) throw error;

@@ -17,8 +17,8 @@ export function parseScoringFlag(body: unknown): boolean | null {
   return isRecord(body) && typeof body.scoring === 'boolean' ? body.scoring : null;
 }
 
-// /v1/cameras "capabilities.scoring" of the ACTIVE camera (webcam: false, the
-// scorer needs metric 3D). /v1/health "scoring" only says the scorer is loaded.
+// /v1/cameras "capabilities.scoring" of the active source (false while
+// the Kinect is not running). /v1/health "scoring" only says the scorer is loaded.
 export function parseCapabilityScoring(body: unknown): boolean | null {
   return isRecord(body) && isRecord(body.capabilities) && typeof body.capabilities.scoring === 'boolean' ? body.capabilities.scoring : null;
 }

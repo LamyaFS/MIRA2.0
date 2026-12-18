@@ -54,12 +54,6 @@ class CameraSettings:
     unmirror: bool = False
     preview_port: int = 0
     kinect_backend: str = "auto"  # auto (Windows: sdk, otherwise freenect2) | sdk | freenect2
-    webcam_index: int = 0
-    webcam_width: int = 1280
-    webcam_height: int = 720
-    # Pixel format asked of the webcam ("" = driver default). Many laptop webcams
-    # deliver 1280x720 at 30 fps only as MJPG; uncompressed YUY2 can be ~7.5 fps.
-    webcam_fourcc: str = ""
 
 
 @dataclass(frozen=True)

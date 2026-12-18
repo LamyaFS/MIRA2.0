@@ -289,14 +289,7 @@ class CameraLifter(unittest.TestCase):
         self.assertEqual(len(person.joints), 12)
         self.assertAlmostEqual(person.joints[5][2], 2.5)
 
-    def test_rgb_only_frames_are_never_lifted(self):
-        found = Tracks(np.array([7]), np.array([[0.0, 0.0, 10.0, 10.0]]), np.zeros((1, 17, 2)), np.full((1, 17), 0.9))
-        frame = CameraFrame(np.zeros((720, 1280, 3), np.uint8), None, 0.1, "webcam", None)
-        calls = []
-        obs = build_observation(frame, found, CameraSettings(), lambda *a: calls.append(a))
-        self.assertFalse(obs.depth)
-        self.assertIsNone(obs.people[0].lifted)
-        self.assertEqual(calls, [])
+
 
 
 BASE = """

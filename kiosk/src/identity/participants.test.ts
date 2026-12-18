@@ -40,9 +40,9 @@ test('GET /v1/participants: contract body; strict', () => {
   assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, visibility: { L_KNEE: true } }] }), null);
   assert.equal(parseParticipants({ ...BODY, slots: [SLOT, SLOT] }), null);
   assert.equal(parseParticipants({ ...BODY, slots: [{ ...SLOT, visibility: null }] })!.slots[0]!.visibility, null);
-  // Webcam: E3/E4 need depth, the service sends null = not counted by this camera.
-  const webcam = parseParticipants({ ...BODY, slots: [{ ...SLOT, reps: { E1: 2, E3: null, E4: null } }] })!;
-  assert.deepEqual(webcam.slots[0]!.reps, { E1: 2 });
+  // null: not counted by the camera right now.
+  const partial = parseParticipants({ ...BODY, slots: [{ ...SLOT, reps: { E1: 2, E3: null, E4: null } }] })!;
+  assert.deepEqual(partial.slots[0]!.reps, { E1: 2 });
   // Only booleans and counts: no track ids or coordinates are kept even if sent.
   const extra = parseParticipants({ ...BODY, slots: [{ ...SLOT, trackId: 7, keypoints: [[1, 2]] }] })!;
   assert.equal('trackId' in extra.slots[0]!, false);
@@ -146,10 +146,9 @@ test('group session key: the same after a dashboard reload, independent of order
 
 test('camera health, idle seconds and face template counts (new fields; older service tolerated)', () => {
   const old = parseParticipants(BODY)!;
-  assert.deepEqual([old.cameraLive, old.frameAgeMs, old.cameraState, old.lowFrameRate], [null, null, null, false]);
-  assert.equal(parseParticipants({ ...BODY, lowFrameRate: true })!.lowFrameRate, true);
+  assert.deepEqual([old.cameraLive, old.frameAgeMs, old.cameraState], [null, null, null]);
   assert.equal(parseParticipants({ ...BODY, cameraState: null })!.cameraState, null);
-  assert.equal(parseParticipants({ ...BODY, lowFrameRate: 'yes' }), null);
+  assert.equal(parseParticipants({ ...BODY, cameraSource: 'webcam' }), null);
   assert.deepEqual([old.slots[0]!.idleSeconds, old.slots[0]!.faceTemplates], [null, 0]);
   const now = parseParticipants({ ...BODY, cameraLive: false, frameAgeMs: 2400, cameraState: 'recovering', slots: [{ ...SLOT, idleSeconds: 12.5, faceTemplates: 2 }] })!;
   assert.deepEqual([now.cameraLive, now.frameAgeMs, now.cameraState], [false, 2400, 'recovering']);

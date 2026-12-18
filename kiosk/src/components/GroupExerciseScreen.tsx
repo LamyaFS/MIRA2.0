@@ -81,7 +81,6 @@ interface Props {
   total: number;
   members: GroupMemberSession[];
   labels: Record<Slot, string>;
-  manual: boolean; // no camera identification: count by hand
   onDone: (outcomes: Partial<Record<Slot, SlotOutcome>>) => void;
   onEnd: () => void;
 }
@@ -89,7 +88,7 @@ interface Props {
 const NOTICE_MS = 10_000;
 const clock = () => Date.now(); // event handlers only
 
-export function GroupExerciseScreen({ api, flags, exercise, index, total, members, labels, manual, onDone, onEnd }: Props) {
+export function GroupExerciseScreen({ api, flags, exercise, index, total, members, labels, onDone, onEnd }: Props) {
   const slots = members.map((m) => m.slot);
   const [run, setRunState] = useState<GroupExerciseRun>(() => startGroupExercise(slots, exercise, Date.now()));
   const runRef = useRef(run);
@@ -132,8 +131,8 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   const outcomes = useRef<Partial<Record<Slot, SlotOutcome>>>({});
   const chains = useRef<Partial<Record<Slot, Promise<unknown>>>>({});
   const mounted = useRef(true);
-  const participants = useParticipants(api, !manual);
-  const cameraIssue = useCameraIssue(participants.state, participants.fresh, !manual);
+  const participants = useParticipants(api, true);
+  const cameraIssue = useCameraIssue(participants.state, participants.fresh, true);
   const member = (slot: Slot) => members.find((m) => m.slot === slot)!;
   // MIRA 2.0 assistant context for a shared screen: no names, no scores, no per-patient numbers.
   useAssistantContext({
@@ -233,7 +232,6 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
         }
         const attemptId = verifier && key ? await verifier.attemptIdFor(key) : undefined;
         if (verifier && !attemptId) return; // saved only with its attempt
-        if (!attemptId && result.experimental) return; // experimental: only as a test set attempt
         await api.recordBoutScore(m.sessionId, exercise.sequenceNumber, bout.setNumber, bout.boutNumber, result, attemptId ?? undefined);
       });
       if (verifier && key) verifier.addBoutSave(key, save);
@@ -486,10 +484,9 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
   };
 
   const trackingText = (slot: Slot): string => {
-    if (manual) return 'Count by hand';
     const p = participants.state?.slots.find((x) => x.slot === slot);
-    if (cameraIssue === 'reconnecting') return 'Camera reconnecting — counting paused';
-    if (!p) return cameraIssue === 'unavailable' ? 'Camera not available — count by hand' : 'Starting the camera…';
+    if (cameraIssue === 'reconnecting') return 'Kinect reconnecting — counting paused';
+    if (!p) return cameraIssue === 'unavailable' ? 'Kinect not available — count by hand' : 'Starting the Kinect…';
     if (paused[slot]) return 'On a break';
     if (p.identity !== 'identified') return 'Identity check — counting paused';
     if (p.tracking === 'lost') return 'MIRA cannot see you';
@@ -499,7 +496,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
 
   // Camera identification in use and this slot's identity is not confirmed.
   const identityCheckFor = (slot: Slot) => {
-    if (manual || cameraIssue !== null) return null;
+    if (cameraIssue !== null) return null;
     const p = participants.state?.slots.find((x) => x.slot === slot);
     if (!p || p.identity === 'identified') return null;
     return { message: confirmMsg[slot] ?? null, busy: confirming === slot };
@@ -509,7 +506,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
 
   return (
     <main className="screen group-exec">
-      <CameraBanner problem={cameraIssue} slow={participants.state?.lowFrameRate === true} />
+      <CameraBanner problem={cameraIssue} />
       {demo ? <DemoOverlay code={exercise.code} name={exerciseTitle(exercise)} onClose={() => setDemo(false)} /> : null}
       <section className="group-exec-demo">
         <header>
@@ -534,7 +531,7 @@ export function GroupExerciseScreen({ api, flags, exercise, index, total, member
 
       <ul className={`group-exec-slots group-exec-slots-${run.slots.length}`}>
         {run.slots.map((s) => {
-          const vis = flags.jointVisibility && !manual ? (visViews[s.slot] ?? null) : null;
+          const vis = flags.jointVisibility ? (visViews[s.slot] ?? null) : null;
           const verify = verifyStates[s.slot] ?? null;
           return (
             <GroupSlotCard

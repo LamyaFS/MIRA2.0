@@ -1035,10 +1035,9 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 
 /* Home: operating mode + camera */
 .mira2-home {
-  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(30rem, 1fr); grid-template-areas: "head head" "modes camera" "blocked blocked";
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(30rem, 1fr); grid-template-areas: "head head" "modes camera";
   align-content: safe center; gap: 1.6rem 2.4rem; text-align: left;
 }
-.mira2-home-no-camera { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "blocked"; }
 .mira2-home-head { grid-area: head; text-align: center; display: flex; flex-direction: column; gap: 0.5rem; }
 .mode-cards { grid-area: modes; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.6rem; }
 .mode-card { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; padding: 2rem 2.2rem; }
@@ -1049,19 +1048,13 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .mode-actions { margin-top: auto; width: 100%; display: flex; flex-direction: column; gap: 1rem; }
 .mode-actions .btn { width: 100%; }
 .mira2-home-camera { grid-area: camera; display: flex; flex-direction: column; gap: 1rem; }
-.mira2-home-blocked { grid-area: blocked; justify-self: center; display: flex; align-items: center; gap: 0.8rem; }
 .camera-card { padding: 1.6rem 1.8rem; display: flex; flex-direction: column; gap: 1rem; text-align: left; }
 .camera-card .card-heading { margin: 0; }
 .camera-note { margin: 0; display: flex; align-items: center; gap: 0.6rem; font-size: 1.35rem; color: var(--muted); }
-.camera-options { display: flex; flex-direction: column; gap: 0.8rem; }
-.camera-option {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; min-height: max(56px, 5.6rem); padding: 0.8rem 1.4rem;
-  border-radius: var(--radius-sm); border: 2px solid var(--line-strong); background: #fff; text-align: left;
-}
-.camera-option-active { border-color: var(--accent); background: var(--sky-soft); box-shadow: 0 0 0 0.3rem rgba(26, 140, 255, 0.12); }
-.camera-option-name { font-size: 1.6rem; font-weight: 800; }
-.camera-option-state { display: flex; align-items: center; gap: 0.5rem; font-size: 1.3rem; color: var(--navy-soft); }
-.camera-option-state .icon { width: 1.6rem; height: 1.6rem; color: #16a34a; }
+.camera-state { margin: 0; display: flex; align-items: center; gap: 0.6rem; font-size: 1.6rem; font-weight: 800; }
+.camera-state .icon { width: 1.8rem; height: 1.8rem; color: #16a34a; }
+.kinect-notice.message { display: flex; align-items: center; gap: 0.8rem; text-align: left; }
+.kinect-notice .icon { width: 2rem; height: 2rem; flex-shrink: 0; }
 .camera-capability { margin: 0; font-size: 1.35rem; color: var(--navy-soft); line-height: 1.4; }
 
 /* Visibility figure: filled + check = seen; hollow + cross = not seen; dashed grey = unknown */
@@ -1189,7 +1182,7 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .nav-note { margin: 0; font-size: 1.4rem; color: var(--muted); max-width: 48rem; }
 
 @container kiosk (width < 84rem) {
-  .mira2-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "camera" "blocked"; }
+  .mira2-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "modes" "camera"; }
   .group-exec { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   /* One column: heading, then everyone's card (counter, Complete Set), then the
      demonstration and steps. The demo column no longer shrinks to nothing and
@@ -1217,6 +1210,3 @@ button.plan-item:active:not(:disabled) { background: var(--sky-soft); }
 .replay-id { font-family: ui-monospace, monospace; }
 .replay-desc { color: var(--muted); }
 .replay-loop { display: flex; gap: 0.5rem; align-items: center; font-size: max(13px, 1.3rem); }
-/* EXPERIMENTAL webcam mode (docs/mira2/webcam3d-evaluation.md) */
-.experimental-banner { background: #581c87; }
-.experimental-tag { margin: 0.2rem 0 0.6rem; padding: 0.4rem 0.8rem; border-radius: var(--radius-sm); background: #f3e8ff; color: #581c87; font-weight: 700; font-size: max(13px, 1.3rem); }

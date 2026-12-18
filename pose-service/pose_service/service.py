@@ -8,17 +8,12 @@ buffers, counters and visibility; a set that was running is marked interrupted.
 
 Watchdog (WatchdogSettings, [watchdog] in the config): a camera that stops delivering
 frames for more than stall_seconds is closed and reopened automatically after a backoff
-(2, 5, 10 s), each attempt logged once. A webcam delivering fewer than min_fps frames
-per second over slow_seconds is reported (`lowFrameRate`), and reopened only when it
-DROPPED there after running at min_fps or more since it was opened (e.g. the driver
-degrading after a long idle), at most once per slow_cooldown_seconds. A camera that
-runs at a steady low rate from the start (a 720p YUY2 mode capped at ~7.5 frames/s,
-auto-exposure in dim light) is never reopened in a loop: reopening cannot fix that. While
+(2, 5, 10 s), each attempt logged once. While
 the newest frame is older than stale_seconds, the slots show no visibility, readiness
 or idle time (hub.liveness): stale data is never presented as live. A driver read that
 blocks completely is reported as "stalled" (GET /v1/cameras, /v1/participants) and
 recovered as soon as the read returns; the camera is never released from another
-thread (unsafe with OpenCV/DirectShow).
+thread.
 """
 
 from __future__ import annotations
@@ -26,7 +21,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import deque
 from collections.abc import Callable
 from typing import Protocol
 
@@ -35,7 +29,7 @@ from .feed import Predictor
 from .mirror import MirrorCheck
 from .reps import EXERCISES
 from .server import LatestMessage
-from .slots import REP_EXERCISES_2D, HubError, SlotHub
+from .slots import HubError, SlotHub
 from .sources import Observation, PoseFrame
 from .window import WindowBuffer
 
@@ -90,7 +84,7 @@ class LegacyFeed:
 
 class CameraService:
     def __init__(self, hub: SlotHub, open_source: Callable[[str], ObservationSource],
-                 probe: Callable[[str], bool], faces=None, webcam_index: int = 0, scoring: bool = False,
+                 probe: Callable[[str], bool], faces=None, scoring: bool = False,
                  retry_seconds: float = RETRY_SECONDS, watchdog: WatchdogSettings | None = None,
                  clock: Callable[[], float] = time.monotonic, testing_sources: dict[str, dict] | None = None,
                  testing_available: Callable[[str], bool] | None = None,
@@ -105,21 +99,16 @@ class CameraService:
         self._clock = clock
         self._last_frame_at: float | None = None
         self._running_since: float | None = None
-        self._arrivals: deque[float] = deque()
         self._stalled = False
         self._awaiting_first = False  # opened, no frame yet: the longer first_frame_seconds limit applies
         self._attempt = 0
-        self._last_slow = float("-inf")
-        self._was_fast = False  # a full window at >= min_fps since this camera was opened
-        self._low_rate = False
         self._watch_thread: threading.Thread | None = None
         self._closed = threading.Event()
         hub.liveness = self.liveness
         self.faces = faces  # faces.FaceRunner or None
-        self.scoring = scoring  # a scorer is loaded (depth cameras only)
+        self.scoring = scoring  # a scorer is loaded
         self._open = open_source
         self._probe = probe
-        self._webcam_index = webcam_index
         self._retry = retry_seconds
         self._lock = threading.Lock()
         self._switch_lock = threading.Lock()  # one switch at a time
@@ -145,8 +134,6 @@ class CameraService:
                 self.active, self.error = source, None
                 self.state = "stopped" if source is None else "starting"
                 self._last_frame_at, self._running_since, self._stalled, self._attempt = None, None, False, 0
-                self._last_slow = float("-inf")
-                self._arrivals.clear()
             if source is not None:
                 self._ensure_watch()
                 self._stop, opened = threading.Event(), threading.Event()
@@ -186,33 +173,18 @@ class CameraService:
                 log.warning("camera %s: no frame for %.1f s (stalled)", active, age)
 
     def _arrived(self, source: str) -> None:
-        """Book-keeping for each frame; raises _Recover for a stall or a slow camera."""
+        """Book-keeping for each frame; raises _Recover for a stall."""
         w = self.watchdog
         now = self._clock()
         with self._lock:
             gap = None if self._last_frame_at is None else now - self._last_frame_at
             limit = self._stall_limit()
             self._last_frame_at, self._stalled, self._awaiting_first = now, False, False
-            self._arrivals.append(now)
-            while self._arrivals and now - self._arrivals[0] > w.slow_seconds:
-                self._arrivals.popleft()
             running = now - self._running_since if self._running_since is not None else 0.0
             if running >= w.stable_seconds:
                 self._attempt = 0
-            fps = len(self._arrivals) / w.slow_seconds
-            measured = source == "webcam" and w.min_fps > 0 and running >= w.slow_seconds
-            self._low_rate = measured and fps < w.min_fps
-            if measured and fps >= w.min_fps:
-                self._was_fast = True
-            slow = self._low_rate and self._was_fast and now - self._last_slow >= w.slow_cooldown_seconds
-            if slow:
-                self._last_slow = now
-                self._was_fast = False
         if gap is not None and gap > limit:
             raise _Recover("stalled", f"no frame for {gap:.1f} s")
-        if slow:
-            raise _Recover("dropped", f"{fps:.1f} frames/s for {w.slow_seconds:.0f} s after running at "
-                                      f"{w.min_fps:.0f} or more")
 
     def _next_backoff(self) -> float:
         with self._lock:
@@ -225,7 +197,7 @@ class CameraService:
         """For GET /v1/cameras and /v1/participants: is the newest frame fresh?"""
         with self._lock:
             if self.active is None:
-                return {"cameraLive": False, "frameAgeMs": None, "cameraState": None, "lowFrameRate": False}
+                return {"cameraLive": False, "frameAgeMs": None, "cameraState": None}
             age = None if self._last_frame_at is None else max(0.0, self._clock() - self._last_frame_at)
             if self.state == "running":
                 stalled = self._stalled or (age is not None and age > self._stall_limit())
@@ -233,8 +205,7 @@ class CameraService:
             else:
                 state = "recovering"
             live = self.state == "running" and age is not None and age <= self.watchdog.stale_seconds
-            return {"cameraLive": live, "frameAgeMs": None if age is None else int(age * 1000), "cameraState": state,
-                    "lowFrameRate": self._low_rate and state == "running"}
+            return {"cameraLive": live, "frameAgeMs": None if age is None else int(age * 1000), "cameraState": state}
 
     def _stop_worker(self) -> None:
         self._stop.set()
@@ -272,8 +243,6 @@ class CameraService:
                 now = self._clock()
                 self._last_frame_at, self._running_since, self._stalled = now, now, False
                 self._awaiting_first = True
-                self._arrivals.clear()
-                self._was_fast = self._low_rate = False
                 if source in self._available:
                     self._available[source] = True
             opened.set()
@@ -337,10 +306,8 @@ class CameraService:
             available = dict(self._available)
         sources = []
         for source, info in SOURCES.items():
-            entry = {"id": source, "available": available[source], "depth": info["depth"], "label": info["label"]}
-            if source == "webcam":
-                entry["index"] = self._webcam_index
-            sources.append(entry)
+            sources.append({"id": source, "available": available[source], "depth": info["depth"],
+                            "label": info["label"]})
         for source, info in self.testing.items():
             sources.append({"id": source, "available": self._testing_available(source), "depth": info["depth"],
                             "label": info["label"], "testing": True})
@@ -351,15 +318,8 @@ class CameraService:
         if source is None:
             return {"depth": False, "exerciseRecognition": False, "scoring": False, "repCounting": []}
         depth = self._depth(source)
-        experiment = getattr(self.hub, "experiment", None)
-        if not depth and source == "webcam" and experiment is not None and experiment.enabled:
-            # EXPERIMENTAL webcam mode: lifted 3-D estimate (MotionBERT); never a depth camera.
-            from .lifting import EXPERIMENTAL_LABEL  # noqa: PLC0415
-
-            return {"depth": False, "exerciseRecognition": True, "scoring": self.scoring,
-                    "repCounting": list(EXERCISES), "experimental": True, "label": EXPERIMENTAL_LABEL}
         return {"depth": depth, "exerciseRecognition": depth, "scoring": depth and self.scoring,
-                "repCounting": list(EXERCISES if depth else REP_EXERCISES_2D)}
+                "repCounting": list(EXERCISES if depth else ())}
 
     def stats(self) -> dict:
         with self._lock:

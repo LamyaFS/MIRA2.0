@@ -40,7 +40,6 @@ export interface ParticipantsState {
   cameraLive: boolean | null;
   frameAgeMs: number | null;
   cameraState: CameraState | null;
-  lowFrameRate: boolean; // steady low frame rate (report only; e.g. dim light)
 }
 
 const IDENTITIES: readonly string[] = ['unidentified', 'identified', 'uncertain'];
@@ -59,7 +58,7 @@ function parseSlot(value: unknown): ParticipantSlot | null {
     if (!isRecord(value.reps)) return null;
     for (const [code, count] of Object.entries(value.reps)) {
       if (!(EXERCISE_CODES as readonly string[]).includes(code)) return null;
-      if (count === null) continue; // not counted by this camera (webcam: E3/E4 need depth)
+      if (count === null) continue; // not counted by this camera right now
       if (!isFiniteNumber(count) || !Number.isInteger(count) || count < 0) return null;
       reps[code as ExerciseCode] = count;
     }
@@ -104,8 +103,6 @@ export function parseParticipants(value: unknown): ParticipantsState | null {
   if (live !== undefined && live !== null && typeof live !== 'boolean') return null;
   const age = value.frameAgeMs;
   if (age !== undefined && age !== null && (!isFiniteNumber(age) || age < 0)) return null;
-  const low = value.lowFrameRate;
-  if (low !== undefined && low !== null && typeof low !== 'boolean') return null;
   const cam = value.cameraState;
   if (cam !== undefined && cam !== null && (typeof cam !== 'string' || !CAMERA_STATES.includes(cam))) return null;
   return {
@@ -116,7 +113,6 @@ export function parseParticipants(value: unknown): ParticipantsState | null {
     cameraLive: typeof live === 'boolean' ? live : null,
     frameAgeMs: isFiniteNumber(age) ? age : null,
     cameraState: typeof cam === 'string' ? (cam as CameraState) : null,
-    lowFrameRate: low === true,
   };
 }
 

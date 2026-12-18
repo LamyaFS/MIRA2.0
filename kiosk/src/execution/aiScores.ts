@@ -18,7 +18,6 @@ export interface AiScoreSummary {
   spread: number | null;
   scored: number;
   lowConfidence: boolean;
-  experimental: boolean; // any bout came from the EXPERIMENTAL webcam mode
   rows: AiScoreRow[];
 }
 
@@ -39,12 +38,11 @@ export const EXERCISE_LABELS: Record<string, string> = {
   E5: 'Squat',
 };
 
-export function recognisedText(check: ExerciseCheck, experimental = false): string {
-  const prefix = experimental ? 'Recognised (experimental estimate)' : 'Recognised';
-  if (check.result === 'unavailable' || check.detected === null || check.confidence === null) return `${prefix}: unavailable`;
+export function recognisedText(check: ExerciseCheck): string {
+  if (check.result === 'unavailable' || check.detected === null || check.confidence === null) return 'Recognised: unavailable';
   const name = EXERCISE_LABELS[check.detected] ?? check.detected;
   const verdict = check.result === 'match' ? 'matches' : check.result === 'different_exercise' ? 'different exercise' : 'uncertain';
-  return `${prefix}: ${name} ${Math.round(check.confidence * 100)}% (${verdict})`;
+  return `Recognised: ${name} ${Math.round(check.confidence * 100)}% (${verdict})`;
 }
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
@@ -58,15 +56,14 @@ export function summarizeScores(items: readonly ScoredBout[]): AiScoreSummary {
     spread: spreads.length ? round1(spreads.reduce((sum, s) => sum + s, 0) / spreads.length) : null,
     scored: scored.length,
     lowConfidence: scored.some((result) => result.lowConfidence),
-    experimental: ordered.some(({ result }) => result.experimental === true),
     rows: ordered.map(({ bout, result }) => {
       const first = (bout.boutNumber - 1) * BOUT_REPETITIONS + 1;
       return {
         label: `Set ${bout.setNumber}, reps ${first}–${first + BOUT_REPETITIONS - 1}`,
         text: result.scored
-          ? `${result.ts.toFixed(1)} / 50${result.experimental ? ' (experimental estimate)' : ''}`
+          ? `${result.ts.toFixed(1)} / 50`
           : NOT_SCORED_TEXT[result.reason],
-        recognised: recognisedText(result.check, result.experimental === true),
+        recognised: recognisedText(result.check),
         low: result.scored && result.lowConfidence,
       };
     }),

@@ -37,7 +37,6 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createMockApi(now: () => number = () => Date.now()): Mira2Api {
   const t0 = now();
-  let camera: 'kinect_v2' | 'webcam' = 'kinect_v2';
   let lobbyOpenedAt: number | null = null;
   let lobbyStatus: LobbyState['status'] = 'open';
   const registered = new Map<Slot, { withFace: boolean; since: number; assigned: boolean }>();
@@ -48,20 +47,17 @@ export function createMockApi(now: () => number = () => Date.now()): Mira2Api {
   let navStatus: 'requested' | 'simulated_arrived' = 'requested';
 
   const cameras = () => ({
-    v: 1, active: camera, state: 'running', error: null,
+    v: 1, active: 'kinect_v2', state: 'running', error: null,
     sources: [
       { id: 'kinect_v2', available: true, depth: true, label: 'Kinect v2 — RGB and depth' },
-      { id: 'webcam', available: true, depth: false, label: 'Laptop camera — RGB only', index: 0 },
     ],
-    capabilities: camera === 'kinect_v2'
-      ? { depth: true, exerciseRecognition: true, scoring: true, repCounting: ['E1', 'E2', 'E3', 'E4', 'E5'] }
-      : { depth: false, exerciseRecognition: false, scoring: false, repCounting: ['E1', 'E2', 'E5'] },
+    capabilities: { depth: true, exerciseRecognition: true, scoring: true, repCounting: ['E1', 'E2', 'E3', 'E4', 'E5'] },
   });
 
   const participants = () => {
     const t = now();
     return {
-      v: 1, sessionKey: 'mock', cameraSource: camera, persons: registered.size,
+      v: 1, sessionKey: 'mock', cameraSource: 'kinect_v2', persons: registered.size,
       slots: [...registered.entries()].map(([slot, p]) => {
         const identified = p.assigned || (p.withFace && t - p.since > 3000);
         // Slot C's feet are out of view for the first 8 s (to show the hint).
@@ -102,8 +98,6 @@ export function createMockApi(now: () => number = () => Date.now()): Mira2Api {
       switch (path) {
         case '/v1/camera':
           if (sets.size > 0) return ok({ code: 'set_active' }, 409);
-          camera = b.source === 'webcam' ? 'webcam' : 'kinect_v2';
-          await delay(600);
           return ok(cameras());
         case '/v1/participants': {
           registered.clear();

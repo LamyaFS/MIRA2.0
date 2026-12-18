@@ -5,7 +5,6 @@
 import { CURRENT_PROGRESS_SOURCE, PROGRESS_SOURCE_LABELS, type ProgressSource } from '../execution/exerciseProgress';
 import { summarizeScores, type ScoredBout } from '../execution/aiScores';
 import { MOVEMENT_QUALITY } from '../execution/exerciseResults';
-import { EXPERIMENTAL_LABEL } from '../camera/cameras';
 import { Icon } from './Icon';
 import { scoresUnavailable, SCORES_UNAVAILABLE_TEXT } from '../mira2/scoring';
 import { useMira2Api } from '../mira2/context';
@@ -78,16 +77,15 @@ export function AiScoreCard({ items, variant }: { items: readonly ScoredBout[]; 
         <span className="icon-circle icon-circle-sm quality-icon">
           <Icon name="heartPulse" />
         </span>
-        {summary.experimental ? 'AI movement score — experimental estimate' : 'AI movement score'}
+        AI movement score
         <span className="quality-status">{summary.scored > 0 ? `${summary.scored} scored` : live ? 'Listening' : 'No score'}</span>
       </h2>
-      {summary.experimental ? <p className="experimental-tag">{EXPERIMENTAL_LABEL} — saved as a test, not a clinical assessment.</p> : null}
       {summary.average === null ? (
         <p className="quality-text">
           {live
             ? scoringAvailable === true
               ? 'Say “done” after every 5 repetitions. MIRA scores each group of 5.'
-              : 'Checking whether movement scores are available with this camera…'
+              : 'Checking whether movement scores are available…'
             : items.length > 0
               ? 'These repetitions could not be scored.'
               : 'No AI score for this exercise yet.'}
@@ -118,9 +116,7 @@ export function AiScoreCard({ items, variant }: { items: readonly ScoredBout[]; 
       ) : null}
       {summary.average !== null ? (
         <p className="ai-score-note">
-          {summary.experimental
-            ? 'Experimental estimate from the laptop camera (MotionBERT 3-D lifting); not a clinical assessment.'
-            : 'AI estimate for your therapist, not a diagnosis.'}
+          AI estimate for your therapist, not a diagnosis.
         </p>
       ) : null}
     </section>

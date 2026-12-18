@@ -11,7 +11,7 @@ numpy==2.5.4
 # ultralytics never installs it by itself at run time (YOLO_AUTOINSTALL is off).
 ultralytics==8.4.236
 lap==0.5.14
-# Webcam capture and YuNet/SFace face recognition (cameras.py, faces.py).
+# Image handling and YuNet/SFace face recognition (cameras.py, faces.py).
 opencv-python==5.1.0.95
 # MIRA15 release (models\MIRA15\MIRA15): its scoring path imports these.
 PyYAML==6.0.4

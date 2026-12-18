@@ -23,7 +23,9 @@ import { assignSupervised, captureFace, CAPTURE_FAILURE_TEXT, clearParticipants,
 import { useParticipants } from '../identity/useParticipants';
 import type { Mira2Api } from '../mira2/api';
 import type { Slot } from '../mira2/poseClient';
+import { useKinect } from '../camera/useKinect';
 import { Icon } from './Icon';
+import { KinectNotice } from './KinectStatus';
 
 interface Props {
   api: Mira2Api;
@@ -44,7 +46,11 @@ export function FaceEnrollment({ api, mode, slot, patientId, label, onDone, onSk
   const participants = useParticipants(api, registered);
   const aloneSince = useRef<number | null>(null);
   const binding = useRef(false);
-  const { checks, ready } = enrollChecks(participants.state, slot, mode);
+  const { checks, ready: checksPassed } = enrollChecks(participants.state, slot, mode);
+  // A face is saved from the live Kinect only: never without it, never from a replay.
+  const { gate } = useKinect(api, step.kind !== 'done');
+  const kinectReady = gate.ok && !gate.replay;
+  const ready = checksPassed && kinectReady;
 
   // Individual: slot A for this patient only, from "I am ready" until this
   // screen closes (nothing is registered while the instructions are read).
@@ -92,6 +98,7 @@ export function FaceEnrollment({ api, mode, slot, patientId, label, onDone, onSk
   }, [step.kind]);
 
   async function capture() {
+    if (!kinectReady) return;
     setProgress(0);
     setStep({ kind: 'capturing' });
     const result = await captureFace(api.pose, slot, { requireSinglePerson: mode === 'individual' });
@@ -182,6 +189,15 @@ export function FaceEnrollment({ api, mode, slot, patientId, label, onDone, onSk
       ) : null}
 
       <footer className="action-bar">
+        {step.kind !== 'done' && !busy && !kinectReady ? (
+          <div className="action-bar-error">
+            {gate.ok ? (
+              <p className="message message-info">A face cannot be saved during a replay test. Go back to the Kinect first.</p>
+            ) : (
+              <KinectNotice gate={gate} />
+            )}
+          </div>
+        ) : null}
         {step.kind === 'done' ? (
           <span />
         ) : (
@@ -190,7 +206,7 @@ export function FaceEnrollment({ api, mode, slot, patientId, label, onDone, onSk
           </button>
         )}
         {step.kind === 'intro' ? (
-          <button className="btn btn-primary btn-lg action-primary" onClick={() => setStep({ kind: 'positioning' })}>
+          <button className="btn btn-primary btn-lg action-primary" onClick={() => setStep({ kind: 'positioning' })} disabled={!kinectReady}>
             I am ready <Icon name="arrowRight" />
           </button>
         ) : step.kind === 'positioning' || step.kind === 'failed' ? (

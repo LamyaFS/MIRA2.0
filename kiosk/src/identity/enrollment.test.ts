@@ -12,7 +12,7 @@ const slot = (over: Record<string, unknown> = {}) => ({
   visibleAll: false, readyForSeconds: 0, setActive: false, reps: {}, repsEpoch: null, ...over,
 });
 const state = (persons: number, a: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
-  parseParticipants({ v: 1, sessionKey: 'enroll:x', cameraSource: 'webcam', persons, slots: [slot(a)], ...extra })!;
+  parseParticipants({ v: 1, sessionKey: 'enroll:x', cameraSource: 'kinect_v2', persons, slots: [slot(a)], ...extra })!;
 
 test('individual: camera, alone and tracked must all hold', () => {
   assert.equal(enrollChecks(null, 'A', 'individual').ready, false);

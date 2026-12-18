@@ -11,8 +11,6 @@ export async function enterAndCalibrate(run, id = 'P1', x = 0) {
   run.log(`Simulated patient ${id} steps in front of MIRA (joints appear over ~5 s)`);
   const st = await poseGet('/sim/state');
   if (st.mirrorCheck === 'passed') return;
-  // The orientation check runs on depth cameras only (no recognition on the laptop camera).
-  if (st.camera === 'webcam') { run.log('Laptop camera: no orientation check (depth cameras only)'); return; }
   await run.wait(5500);
   for (let attempt = 0; attempt < 3; attempt++) {
     run.log('Orientation check: the simulated patient raises the RIGHT arm (once per service start)');

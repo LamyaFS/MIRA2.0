@@ -31,7 +31,7 @@ import math
 import secrets
 import statistics
 from collections import deque
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from .preprocess import to_model_frame
@@ -317,14 +317,10 @@ class RepCounters:
         self.epoch = epoch or secrets.token_hex(4)
         self.counters = {code: RepCounter(rule) for code, rule in self.rules.items()}
 
-    def observe(self, frame: PoseFrame, codes: Collection[str] | None = None) -> None:
-        """`codes`: only these counters (the experimental webcam mode feeds E3/E4/E5 from its
-        lifting thread and the rest from the camera); None = all (Kinect, replay)."""
+    def observe(self, frame: PoseFrame) -> None:
         usable = frame.persons == 1
         joints = {i: to_model_frame(p, self.flip_x) for i, p in frame.joints.items() if 5 <= i <= 16}
         for code, counter in self.counters.items():
-            if codes is not None and code not in codes:
-                continue
             counter.update(frame.t, SIGNALS[code](joints) if usable else None, usable)
 
     def completed_between(self, code: str, t_from: float, t_to: float) -> list[float]:

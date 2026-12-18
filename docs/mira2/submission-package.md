@@ -3,14 +3,14 @@
 MIRA 2.0 is a rehabilitation robot dashboard (kiosk) and pose service, a patient and
 therapist mobile app, and a local Supabase backend. It supports individual and group
 (up to 3 patients) sessions with face identification, exercise recognition (ST-GCN)
-and movement scoring (MIRA15).
+and movement scoring (MIRA15). The **Kinect v2 is the only supported live camera**.
 
 ## Contents
 
 | File | What it is |
 |---|---|
 | `MIRA2-source.zip` | All source code, database migrations and tests, configuration templates (`*.example*`), install and start/stop scripts, documentation. Built from the final Git commit with `git archive`. |
-| `MIRA2-models.zip` | Model checkpoints used by the pose service: ST-GCN exercise classifier, YOLO11s-pose, YuNet/SFace face models, the MIRA15 release (code + the 8 deployed ensemble runs) and MotionBERT-Lite (experimental webcam mode). |
+| `MIRA2-models.zip` | Model checkpoints used by the pose service: ST-GCN exercise classifier, YOLO11s-pose, YuNet/SFace face models and the MIRA15 release (code + the 8 deployed ensemble runs). |
 | `SHA256SUMS.txt` | SHA-256 of both archives. Inside, every checkpoint is also pinned by SHA-256 in `pose-service\config.windows.example.ini` and refused if it differs. |
 
 **Not included, on purpose:** credentials, keys and `.env` files (you create local
@@ -23,8 +23,9 @@ downloads and checks by SHA-256.
 ## Install on another Windows computer
 
 Requirements: Windows 10/11, Docker Desktop, Node.js 24, Python 3.12, Git. An NVIDIA
-GPU is recommended (a CPU works but is slower). A webcam is needed; a Kinect v2 with
-the Kinect for Windows SDK 2.0 is optional.
+GPU is recommended (a CPU works but is slower). A Kinect v2
+(power adapter, USB 3.0) with the Kinect for Windows SDK 2.0 is required for live
+rehabilitation; without it MIRA says so and only replay and the simulation run.
 
 1. **Extract both zips into `C:\Projects\`**, so that you get `C:\Projects\MIRA2\` with
    `models\` inside it. The configuration templates use this path. If you use another
@@ -71,10 +72,9 @@ Sign in on the dashboard as `mira2.kiosk@example.com` (local demo password in
 
 | Level | Meaning | What is at this level |
 |---|---|---|
-| Physically validated | Done with the real camera and people | Only: laptop camera start-up and frame rate (7.3 fps measured), and the start/stop scripts. A webcam group test on 2026-12-14 found a framing problem that was fixed afterwards but not re-run with people. Rows of `docs/mira2/submission-checklist.md` move here once performed. |
+| Physically validated | Done with the real camera and people | Only the start/stop scripts and the "Kinect not connected" behaviour on a laptop without a Kinect. **Nothing has been tested with a Kinect and people yet.** Rows of `docs/mira2/submission-checklist.md` move here once performed. |
 | Offline-tested | Automated tests and recorded data | ST-GCN on KIMORE (72/74), MIRA15 wiring on recorded KIMORE skeletons (replay), voice and LLM with recorded audio, all database and app logic |
 | Simulated | Development simulation, synthetic people | Individual and group flows, face identification, by-place staff confirmation, swaps, bystanders, navigation (the robot never moves) |
-| Experimental | Labelled as such everywhere | Webcam-based recognition and scoring (MotionBERT 3-D estimate). Saved only as test sessions, never spoken as a score, never in a patient's results or averages. Offline, no exercise met the reliability gates. |
 | Not validated | | Kinect v2 path, all thresholds, clinical use |
 
 MIRA 2.0 is a research prototype. It is not a medical device and its scores are not
@@ -82,8 +82,8 @@ clinical assessments.
 
 ## Third-party components and licences
 
-* MotionBERT (Apache-2.0, `LICENSE` included), YOLO11 by Ultralytics (AGPL-3.0),
-  YuNet and SFace from OpenCV Zoo, Qwen2.5-0.5B-Instruct (Apache-2.0), whisper.cpp
+* YOLO11 by Ultralytics (AGPL-3.0),
+  YuNet (MIT) and SFace (Apache-2.0) from OpenCV Zoo, Qwen2.5-0.5B-Instruct (Apache-2.0), whisper.cpp
   and llama.cpp (MIT), Vosk (Apache-2.0). The npm and pip dependencies keep their own
   licences.
 * KIMORE dataset: used for evaluation only; not redistributed.

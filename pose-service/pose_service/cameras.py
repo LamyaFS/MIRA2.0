@@ -1,11 +1,9 @@
-"""Cameras behind one small interface: read() -> CameraFrame, close().
+"""The Kinect v2, MIRA's only live camera, behind one small interface: read() -> CameraFrame, close().
 
   kinect_v2  colour + depth. Windows: Kinect SDK 2.0 (kinect_sdk.py). Jetson/Linux:
              libfreenect2 (kinect_yolo.Freenect2Camera). Both give the colour image
              registered onto the undistorted 512x424 depth image plus depth in mm, so
              YOLO, depth lifting and the models see the same input on both.
-  webcam     OpenCV VideoCapture (Windows: DirectShow, then Media Foundation). RGB only:
-             2D keypoints, never fed to the activity model or the scorer.
 
 Opening a camera that is not there raises CameraError with a contract error code;
 nothing crashes. Frames exist only in memory; nothing is stored or sent.
@@ -29,7 +27,6 @@ log = logging.getLogger("mira.pose.camera")
 
 SOURCES = {
     "kinect_v2": {"depth": True, "label": "Kinect v2 — RGB and depth"},
-    "webcam": {"depth": False, "label": "Laptop camera — RGB only"},
 }
 FIRST_FRAME_TIMEOUT_S = 5.0  # the Kinect needs ~1-2 s after Open before frames arrive
 FRAME_TIMEOUT_S = 2.0
@@ -38,16 +35,12 @@ FACE_PATCH = 2  # 5x5 pixels when mapping a keypoint into the HD colour image
 
 @dataclass(frozen=True)
 class WatchdogSettings:
-    """[watchdog] in the config (used by service.CameraService). PROVISIONAL values,
-    chosen for the laptop webcam (7-30 frames/s observed) and the Kinect (30 frames/s);
-    not validated over long sessions."""
+    """[watchdog] in the config (used by service.CameraService). PROVISIONAL values
+    for the Kinect (30 frames/s); not validated over long sessions."""
 
     stall_seconds: float = 2.0
     first_frame_seconds: float = 12.0  # after opening: driver start-up + model warm-up
     stale_seconds: float = 0.5
-    min_fps: float = 12.0  # webcam only; 0 turns the slow check off
-    slow_seconds: float = 20.0
-    slow_cooldown_seconds: float = 300.0
     backoff_seconds: tuple[float, ...] = (2.0, 5.0, 10.0)
     stable_seconds: float = 30.0  # running this long resets the backoff
 
@@ -63,7 +56,7 @@ class CameraError(RuntimeError):
 @dataclass(frozen=True)
 class CameraFrame:
     image: np.ndarray  # BGR uint8: what YOLO sees
-    depth_mm: np.ndarray | None  # aligned with image (same height x width); None = RGB-only camera
+    depth_mm: np.ndarray | None  # aligned with image (same height x width)
     t: float  # time.monotonic()
     source: str
     intrinsics: Intrinsics | None  # of `image`; None without depth
@@ -86,9 +79,6 @@ def kinect_backend(settings: CameraSettings) -> str:
 
 
 def open_camera(source: str, settings: CameraSettings, clock: Callable[[], float] = time.monotonic) -> Camera:
-    if source == "webcam":
-        return WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height, clock,
-                            fourcc=settings.webcam_fourcc)
     if source == "kinect_v2":
         if kinect_backend(settings) == "sdk":
             return KinectV2Camera(clock=clock)
@@ -109,10 +99,6 @@ def probe(source: str, settings: CameraSettings) -> bool:
             import pylibfreenect2 as F  # noqa: PLC0415 - Jetson only
 
             return F.Freenect2().enumerateDevices() > 0
-        if source == "webcam":
-            WebcamCamera(settings.webcam_index, settings.webcam_width, settings.webcam_height,
-                         fourcc=settings.webcam_fourcc).close()
-            return True
     except Exception as error:  # noqa: BLE001 - absent hardware or driver: "not available"
         log.info("camera %s not available: %s", source, error)
     return False
@@ -226,6 +212,10 @@ class KinectV2Camera:
 
 
 # ---------------------------------------------------------------- Kinect v2, libfreenect2 (Jetson)
+def _same_px(points: np.ndarray) -> np.ndarray:
+    return np.asarray(points, dtype=np.float32)
+
+
 class Freenect2Adapter:
     source = "kinect_v2"
 
@@ -247,64 +237,3 @@ class Freenect2Adapter:
 
     def close(self) -> None:
         self._camera.close()
-
-
-# ---------------------------------------------------------------- webcam
-def _same_px(points: np.ndarray) -> np.ndarray:
-    return np.asarray(points, dtype=np.float32)
-
-
-def _negotiated(cap, cv2) -> tuple[str, str]:
-    """The pixel format and frame rate the driver reports (diagnostics only)."""
-    get = getattr(cap, "get", None)
-    if get is None:
-        return "unknown", "unknown"
-    try:
-        code = int(get(cv2.CAP_PROP_FOURCC))
-        fmt = "".join(chr((code >> (8 * i)) & 0xFF) for i in range(4)) if code > 0 else "unknown"
-        fps = get(cv2.CAP_PROP_FPS)
-        return (fmt if fmt.isprintable() else "unknown"), (f"{fps:.1f}" if fps and fps > 0 else "unknown")
-    except Exception:  # noqa: BLE001 - diagnostics must never stop the camera
-        return "unknown", "unknown"
-
-
-class WebcamCamera:
-    source = "webcam"
-
-    def __init__(self, index: int = 0, width: int = 1280, height: int = 720,
-                 clock: Callable[[], float] = time.monotonic, capture_factory: Callable[[int, int], object] | None = None,
-                 fourcc: str = ""):
-        import cv2  # noqa: PLC0415
-
-        backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if os.name == "nt" else (cv2.CAP_ANY,)
-        make = capture_factory or cv2.VideoCapture
-        self._clock = clock
-        self._cap = None
-        # With a configured pixel format, each backend is tried with it first, then
-        # with the driver default (a camera without that format still opens).
-        attempts = [(b, f) for b in backends for f in ((fourcc, "") if fourcc else ("",))]
-        for backend, wanted in attempts:
-            cap = make(index, backend)
-            if cap.isOpened():
-                if wanted:  # DirectShow: the format must be set before the size
-                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*wanted))
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-                ok, image = cap.read()
-                if ok and image is not None:
-                    self._cap = cap
-                    break
-            cap.release()
-        if self._cap is None:
-            raise CameraError("webcam_not_found", f"no camera at index {index}")
-        log.info("webcam %d opened (%dx%d, format %s, driver fps %s)", index, image.shape[1], image.shape[0],
-                 *_negotiated(self._cap, cv2))
-
-    def read(self) -> CameraFrame:
-        ok, image = self._cap.read()
-        if not ok or image is None:
-            raise CameraError("webcam_read_failed", "the camera stopped sending frames")
-        return CameraFrame(image, None, self._clock(), self.source, None, image, _same_px)
-
-    def close(self) -> None:
-        self._cap.release()

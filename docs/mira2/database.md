@@ -77,8 +77,10 @@ erDiagram
   `score_unavailable_reason`: the DB accepts any `^[a-z][a-z0-9_]{0,63}$`; the kiosk sends
   `scoring_unavailable`, `no_depth`, `no_camera`, `verification_timeout`, `verification_unavailable`,
   `insufficient_tracking`, `not_visible`.
-* **Cameras.** `camera_source` is `kinect_v2 | webcam | null`; `null` (no camera) only with
-  `assessment_mode: "manual"`; webcam is never `full`; `verified` requires `full`.
+* **Camera.** New attempts use `camera_source` `kinect_v2` (or `replay` / `recording` for tests);
+  `null` (no camera) only with `assessment_mode: "manual"`; `verified` requires `full` or `replay`.
+  `webcam`, `limited` and `experimental_webcam` are retired: `start_set_attempt` refuses them
+  (`20261218100000_mira2_kinect_only.sql`); the constraints keep accepting old rows.
 * **Navigation** is simulated (`simulated: true`, robot never moves). A patient can call only the
   robot they are robot-linked to (`device_patient_links`, one patient per robot).
 * `get_my_active_kiosk_session` returns ONE active session (earliest started) + `group_session_id`;

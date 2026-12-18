@@ -24,9 +24,10 @@ import { useParticipants } from '../identity/useParticipants';
 import type { Mira2Api } from '../mira2/api';
 import type { Mira2Flags } from '../mira2/flags';
 import type { Slot } from '../mira2/poseClient';
-import { CameraBanner } from './CameraBanner';
+import { useKinect } from '../camera/useKinect';
 import { FaceEnrollment } from './FaceEnrollment';
 import { Icon } from './Icon';
+import { KinectNotice } from './KinectStatus';
 import { StaffPin } from './StaffPin';
 import { READY_TEXT } from './VisibilityCard';
 import { VisibilityFigure } from './VisibilityFigure';
@@ -41,14 +42,14 @@ const HOW_TO: readonly string[] = [
   'Wait until your card says “Identified”. If it does not, staff will confirm you.',
 ];
 
-type StaffAction = { kind: 'assign' | 'enroll'; slot: Slot } | { kind: 'manual' } | null;
+type StaffAction = { kind: 'assign' | 'enroll'; slot: Slot } | null;
 
 interface Props {
   api: Mira2Api;
   flags: Mira2Flags;
   lobby: LobbyState;
   members: GroupMemberSession[];
-  onReady: (manual: boolean) => void; // manual: start without camera identification (staff)
+  onReady: () => void;
   onCancel: () => void;
 }
 
@@ -64,6 +65,7 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
   const [busySlot, setBusySlot] = useState<Slot | null>(null);
   const [enrolling, setEnrolling] = useState<Slot | null>(null);
   const participants = useParticipants(api, registered === 'ok');
+  const { gate: kinect } = useKinect(api); // no group exercise starts without the Kinect
   const cameraIssue = useCameraIssue(participants.state, participants.fresh, registered === 'ok');
 
   // Embeddings (face ID on) -> pose service, slot mapping from the lobby.
@@ -107,14 +109,10 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
       }),
     [members, lobby, participants.state, enrollment, flags.faceId],
   );
-  const canStart = canStartGroup(slots.map((s) => s.readiness));
+  const canStart = kinect.ok && canStartGroup(slots.map((s) => s.readiness));
 
   async function runStaff(action: NonNullable<StaffAction>) {
     setStaff(null);
-    if (action.kind === 'manual') {
-      onReady(true);
-      return;
-    }
     const { slot } = action;
     setSlotMessage((m) => ({ ...m, [slot]: undefined }));
     if (action.kind === 'enroll') {
@@ -155,7 +153,7 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
 
   return (
     <main className="screen identify">
-      <CameraBanner problem={cameraIssue} slow={participants.state?.lowFrameRate === true} />
+      <KinectNotice gate={kinect} />
       <header className="identify-head">
         <h1 className="display">Let MIRA see everyone</h1>
         <ol className="identify-howto">
@@ -222,15 +220,9 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
         <button className="btn btn-outline btn-lg action-secondary" onClick={onCancel}>
           <Icon name="arrowLeft" /> Back
         </button>
-        {registered === 'failed' ? (
-          <button className="btn btn-primary btn-lg action-primary" onClick={() => setStaff({ kind: 'manual' })}>
-            <Icon name="lock" /> Staff: start and count by hand
-          </button>
-        ) : (
-          <button className="btn btn-primary btn-lg action-primary" onClick={() => onReady(false)} disabled={!canStart}>
-            {canStart ? 'Start Exercises' : 'Waiting for everyone to be recognised…'} <Icon name="arrowRight" />
-          </button>
-        )}
+        <button className="btn btn-primary btn-lg action-primary" onClick={onReady} disabled={!canStart}>
+          {canStart ? 'Start Exercises' : kinect.ok ? 'Waiting for everyone to be recognised…' : 'Waiting for the Kinect…'} <Icon name="arrowRight" />
+        </button>
       </footer>
 
       {staff ? (
@@ -238,9 +230,7 @@ export function IdentifyScreen({ api, flags, lobby, members, onReady, onCancel }
           purpose={
             staff.kind === 'assign'
               ? `the staff confirmation for Patient ${staff.slot}`
-              : staff.kind === 'enroll'
-                ? `setting up face recognition for Patient ${staff.slot}`
-                : 'manual group counting'
+              : `setting up face recognition for Patient ${staff.slot}`
           }
           onConfirmed={() => void runStaff(staff)}
           onCancel={() => setStaff(null)}

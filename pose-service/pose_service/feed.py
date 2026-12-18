@@ -26,7 +26,7 @@ class Predictor:
 
     def message(self, window: Window, mirror_check: str = "pending", now_ms: int | None = None,
                 recognition: bool = True) -> dict:
-        """recognition=False (RGB-only camera): the window's 2D joints never reach the
+        """recognition=False (frames without depth): the window never reaches the
         model; probs stay None."""
         self.seq += 1
         probs: list[float] | None = None

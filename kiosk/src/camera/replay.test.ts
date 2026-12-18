@@ -9,11 +9,8 @@ import { beginAttempt, initialVerification, requestComplete, startAttemptBody } 
 import {
   assessmentMode,
   capabilityText,
-  checkBeforeStart,
-  LIVE_CAMERAS,
+  kinectGate,
   parseCameras,
-  rememberedSource,
-  rememberSource,
   verifiesSets,
 } from './cameras.ts';
 import { parseReplay, REPLAY_BANNER, replayCommand, testLabelFor } from './replay.ts';
@@ -22,7 +19,6 @@ const REPLAY = {
   v: 1, active: 'replay', state: 'running', error: null,
   sources: [
     { id: 'kinect_v2', available: false, depth: true, label: 'Kinect v2 — RGB and depth' },
-    { id: 'webcam', available: true, depth: false, label: 'Laptop camera — RGB only', index: 0 },
     { id: 'replay', available: true, depth: true, label: 'Replay — recorded Kinect data (testing)', testing: true },
   ],
   capabilities: { depth: true, exerciseRecognition: true, scoring: true, repCounting: ['E1', 'E2', 'E3', 'E4', 'E5'] },
@@ -47,24 +43,15 @@ test('a replay source is parsed as testing and its sets are replay tests', () =>
   assert.equal(status.sources.find((s) => s.id === 'kinect_v2')?.testing, false);
   assert.equal(assessmentMode(status), 'replay');
   assert.equal(verifiesSets('replay'), true);
-  assert.equal(verifiesSets('limited'), false);
+  assert.equal(verifiesSets('manual'), false);
   assert.match(capabilityText(status), /^REPLAY — recorded Kinect data, not a live patient/);
-  const check = checkBeforeStart(status, true, 'kinect_v2');
-  assert.ok(check.ok && check.notice?.includes('saved as a test'));
+  // A replay test may run without the Kinect; a stopped or failed one may not.
+  assert.deepEqual(kinectGate(true, status), { ok: true, replay: true });
+  assert.equal(kinectGate(true, parseCameras({ ...REPLAY, state: 'failed' })).ok, false);
   // Even a service that forgets the flag: a replay id is a testing source.
   const forgot = parseCameras({ ...REPLAY, sources: [{ id: 'replay', available: true, depth: true, label: 'x' }] });
   assert.equal(forgot?.sources[0]?.testing, true);
   assert.equal(parseCameras({ ...REPLAY, sources: [{ id: 'replay', available: true, depth: true, label: 'x', testing: 'yes' }] }), null);
-});
-
-test('replay is never offered or remembered as a camera', () => {
-  assert.deepEqual([...LIVE_CAMERAS], ['kinect_v2', 'webcam']);
-  const store = new Map<string, string>();
-  const kv = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-  rememberSource(kv, 'replay');
-  assert.equal(rememberedSource(kv), null);
-  store.set('mira2.cameraSource', 'recording');
-  assert.equal(rememberedSource(kv), null);
 });
 
 test('a replayed set is verified and saved with its recording id', () => {

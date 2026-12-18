@@ -1,6 +1,6 @@
 // A whole group session on one robot (VITE_MIRA_GROUP_SESSIONS_ENABLED):
 //   lobby (shared QR) -> identification & readiness -> each shared exercise
-//   (GroupExerciseScreen) -> complete_session for every member -> summary.
+//   (GroupExerciseScreen; starts only with the Kinect ready) -> complete_session for every member -> summary.
 // With `resume` (dashboard reloaded while the group was running) the lobby is
 // skipped: robot-lobby start is idempotent and returns the running sessions,
 // and the group continues at identification, then the first unfinished exercise.
@@ -20,6 +20,7 @@ import { GroupExerciseScreen, type SlotOutcome } from './GroupExerciseScreen';
 import { GroupLobby } from './GroupLobby';
 import { Icon } from './Icon';
 import { IdentifyScreen } from './IdentifyScreen';
+import { KinectGateScreen } from './KinectStatus';
 
 type Phase =
   | { kind: 'lobby' }
@@ -44,7 +45,6 @@ export function GroupSession({ api, flags, onClosed, resume = false, onAdminAllo
   const [resumeTry, setResumeTry] = useState(0);
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [members, setMembers] = useState<GroupMemberSession[]>([]);
-  const [manual, setManual] = useState(false);
   const [results, setResults] = useState<Record<number, Partial<Record<Slot, SlotOutcome>>>>({});
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,8 +152,7 @@ export function GroupSession({ api, flags, onClosed, resume = false, onAdminAllo
         flags={flags}
         lobby={lobby}
         members={members}
-        onReady={(byHand) => {
-          setManual(byHand);
+        onReady={() => {
           if (firstIndex >= plan.length) void finish();
           else setPhase({ kind: 'exercise', index: firstIndex });
         }}
@@ -163,19 +162,19 @@ export function GroupSession({ api, flags, onClosed, resume = false, onAdminAllo
   } else if (phase.kind === 'exercise' && plan[phase.index]) {
     const index = phase.index;
     screen = (
-      <GroupExerciseScreen
-        key={plan[index]!.sequenceNumber}
-        api={api}
-        flags={flags}
-        exercise={plan[index]!}
-        index={index + 1}
-        total={plan.length}
-        members={members}
-        labels={labels}
-        manual={manual}
-        onDone={(outcomes) => exerciseDone(index, outcomes)}
-        onEnd={() => setConfirmEnd(true)}
-      />
+      <KinectGateScreen key={plan[index]!.sequenceNumber} api={api} onEnd={() => setConfirmEnd(true)}>
+        <GroupExerciseScreen
+          api={api}
+          flags={flags}
+          exercise={plan[index]!}
+          index={index + 1}
+          total={plan.length}
+          members={members}
+          labels={labels}
+          onDone={(outcomes) => exerciseDone(index, outcomes)}
+          onEnd={() => setConfirmEnd(true)}
+        />
+      </KinectGateScreen>
     );
   } else if (phase.kind === 'finishing') {
     screen = (

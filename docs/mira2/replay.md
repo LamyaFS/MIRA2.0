@@ -1,6 +1,6 @@
 # Replay of recorded Kinect data and the Kinect session recorder (testing)
 
-Testing only. Real recorded Kinect data goes through MIRA2's live pipeline and real
+Testing only: a separate tool, never an alternative to the live Kinect. Real recorded Kinect data goes through MIRA2's live pipeline and real
 models, with no camera. Every number shown comes from the real ST-GCN activity model
 and the MIRA15 ensemble running on the replayed data. Nothing is predefined or
 synthesised. Results are **tests**, never a patient's assessment.
@@ -15,7 +15,7 @@ synthesised. Results are **tests**, never a patient's assessment.
 | API | `GET` / `POST /v1/replay` (`api.py`; CONTRACT.md §2 "Replay") |
 | Separation in the database | `supabase/migrations/20261216100000_mira2_test_modes.sql` |
 | Dashboard | admin gear → **Testing: replay** (`ReplayPanel.tsx`), banner (`ReplayBanner.tsx`) |
-| Apps | `mobile/src/lib/testSessions.ts`, therapist screens ("Test / experimental") |
+| Apps | `mobile/src/lib/testSessions.ts`, therapist screens ("Test sessions") |
 
 ## KIMORE replay (`[replay] kimore_root`)
 
@@ -49,7 +49,7 @@ synthesised. Results are **tests**, never a patient's assessment.
 
 ```ini
 [recorder]
-enabled = false            # true for physical Session B
+enabled = false            # true for the physical tests
 # dir = C:\Projects\MIRA2\recordings   (default; git-ignored)
 # segment_seconds = 300
 ```
@@ -97,21 +97,19 @@ restored when the replay ends.
 
 **Round-trip test** (`tests/test_replay.py`): record → replay must give *identical*
 joints, visibility and MIRA15 inputs. The test uses a synthetic Kinect-like frame for
-plumbing only. Real recordings come from Session B.
+plumbing only. Real recordings come from the physical Kinect tests.
 
 ## Separation from genuine assessments
 
 * **Assessment modes.** `set_attempts.assessment_mode = 'replay'` for camera source
-  `replay` / `recording`, which must be paired with it. `experimental_webcam` is
-  reserved for the experimental webcam model and is webcam only. Live webcam scoring
-  stays off until its results have been presented.
+  `replay` / `recording`, which must be paired with it.
 * **Test sessions.** `rehab_sessions.test_mode` / `test_label` are set on the first
   test attempt and never cleared. A session is either a test or genuine; the server
   refuses mixing with `test_mode_mismatch`.
 * **Patients.** RLS hides test sets and bouts from patients. The patient history,
   progress and "completed sessions" counts exclude test sessions.
 * **Therapists.** Therapist lists and summaries exclude test sessions. They appear
-  under **Test / experimental**, labelled "Replay — recorded Kinect data
+  under **Test sessions**, labelled "Replay — recorded Kinect data
   (TESTING/E_ID1/Es1)".
 
 ## End-to-end check (laptop, 2026-12-16)

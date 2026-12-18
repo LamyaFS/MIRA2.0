@@ -30,8 +30,7 @@ export interface ExerciseCheck {
   confidence: number | null; // its probability, 0-1
 }
 
-// experimental: the EXPERIMENTAL webcam mode produced it (MotionBERT 3-D estimate); only present when true.
-export type BoutResult = { check: ExerciseCheck; experimental?: true } & (
+export type BoutResult = { check: ExerciseCheck } & (
   // model: KIMORE (PO + CF, TS = PO + CF) or MIRA15 (TS only; PO and CF null).
   | { scored: true; model: 'kimore' | 'mira15'; po: number | null; cf: number | null; ts: number; spread: number | null; lowConfidence: boolean; modelSha256: string }
   | { scored: false; reason: NotScoredReason }
@@ -59,12 +58,6 @@ export function parseCheck(value: unknown): ExerciseCheck {
 // Strict: anything unexpected is "unavailable". "Different exercise" must agree
 // with the check (and a scored bout can never be another exercise).
 export function parseBoutResult(value: unknown): BoutResult {
-  const result = parseBoutResultCore(value);
-  const experimental = typeof value === 'object' && value !== null && (value as Record<string, unknown>).experimental === true;
-  return experimental ? { ...result, experimental: true } : result;
-}
-
-function parseBoutResultCore(value: unknown): BoutResult {
   if (typeof value !== 'object' || value === null) return UNAVAILABLE;
   const r = value as Record<string, unknown>;
   const check = parseCheck(r.check);

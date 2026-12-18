@@ -2,7 +2,7 @@
 
 This file is included in `MIRA2-models.zip` as `models/THIRD_PARTY_NOTICES.md`.
 The checkpoints are distributed only through the private GitHub Release of this
-repository (v2.0.0). Licence texts referred to below must stay with the files.
+repository (v2.1.0). Licence texts referred to below must stay with the files.
 
 | File(s) in `models/` | Origin | Licence | Notes |
 |---|---|---|---|
@@ -10,8 +10,7 @@ repository (v2.0.0). Licence texts referred to below must stay with the files.
 | `MIRA15/MIRA15/` (code + `runs/ms_fold0-4`, `runs/ms_all_seed145-147`) | MIRA project (MIRA15 movement-quality scorer release), trained on KIMORE | Project model | Same as above. Only the 8 deployed ensemble runs are included. |
 | `yolo11s-pose.pt` | Ultralytics YOLO11 | AGPL-3.0 (https://github.com/ultralytics/ultralytics/blob/main/LICENSE) | Unmodified weights. Source code: https://github.com/ultralytics/ultralytics. Conveying to others is subject to AGPL-3.0 sections 4–6. |
 | `face/face_detection_yunet_2023mar.onnx` | OpenCV Zoo, YuNet | MIT, Copyright (c) 2020 Shiqi Yu | MIT notice below. |
-| `face/face_recognition_sface_2021dec.onnx` | OpenCV Zoo, SFace | Apache-2.0 | Same Apache-2.0 text as `motionbert/MotionBERT/LICENSE`. Unmodified. |
-| `motionbert/MotionBERT/` (code at commit 705d3a95…) and `motionbert/checkpoint/…/best_epoch.bin` (MotionBERT-Lite) | Walter0807/MotionBERT | Apache-2.0 (`motionbert/MotionBERT/LICENSE`, Copyright 2023 Active3DPose Authors) | Used only for the EXPERIMENTAL webcam mode. No separate checkpoint terms are published. |
+| `face/face_recognition_sface_2021dec.onnx` | OpenCV Zoo, SFace | Apache-2.0 | Licence text: `licenses/Apache-2.0.txt`. Unmodified. |
 
 Not included (downloaded by `scripts/setup-voice.ps1`, each pinned by SHA-256):
 Qwen2.5-0.5B-Instruct GGUF (Apache-2.0), whisper.cpp models and binaries (MIT),

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { CAMERA_GRACE_MS, cameraProblem, nextProblemSince, reportedProblem } from './cameraHealth.ts';
 import { parseParticipants } from './participants.ts';
 
-const base = { v: 1, sessionKey: null, cameraSource: 'webcam', persons: 0, slots: [] };
+const base = { v: 1, sessionKey: null, cameraSource: 'kinect_v2', persons: 0, slots: [] };
 
 test('problem kinds', () => {
   assert.equal(cameraProblem(null, false), 'unavailable');

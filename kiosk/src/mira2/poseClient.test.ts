@@ -17,14 +17,14 @@ test('GET sends the agent header only; POST sends JSON with the agent header', a
   const { calls, fetchImpl } = recorder();
   const client = createPoseClient('http://127.0.0.1:8766/', fetchImpl);
   await client.get('/v1/cameras');
-  await client.post('/v1/camera', { source: 'webcam' });
+  await client.post('/v1/camera', { source: 'kinect_v2' });
   assert.equal(calls[0]!.url, 'http://127.0.0.1:8766/v1/cameras');
   assert.deepEqual(calls[0]!.init.headers, { 'X-MIRA-Agent': '1' });
   assert.equal(calls[0]!.init.method, 'GET');
   assert.equal(calls[0]!.init.credentials, 'omit');
   assert.equal(calls[1]!.init.method, 'POST');
   assert.deepEqual(calls[1]!.init.headers, { 'X-MIRA-Agent': '1', 'Content-Type': 'application/json' });
-  assert.equal(calls[1]!.init.body, '{"source":"webcam"}');
+  assert.equal(calls[1]!.init.body, '{"source":"kinect_v2"}');
 });
 
 test('no query strings, only /v1/ paths, bodies at most 64 KiB', async () => {

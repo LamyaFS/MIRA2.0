@@ -15,7 +15,8 @@ from pose_service.sources import PoseFrame
 from pose_service.simulation.motion import amplitude, pose
 from pose_service.simulation.synthetic import (SYNTHETIC_SCORE_SHA256, SyntheticScorer, motion_features,
                                                synthetic_activity)
-from pose_service.simulation.world import MIN_REAL_REP_SECONDS, SimWorld, face_code
+from pose_service.cameras import CameraError
+from pose_service.simulation.world import MIN_REAL_REP_SECONDS, SimulatedCamera, SimWorld, face_code
 
 CODES = ("E1", "E2", "E3", "E4", "E5")
 
@@ -81,6 +82,17 @@ class Simulation(unittest.TestCase):
         time.sleep(0.12)
         world.observe("kinect_v2", True)
         self.assertNotEqual(world.observe("kinect_v2", True).people[0].track_id, first)
+
+    def test_unplugged_kinect_fails_like_the_real_one(self):
+        world = SimWorld()
+        camera = SimulatedCamera(world, "kinect_v2")
+        world.command({"cmd": "kinect", "connected": False})
+        for attempt in (camera.read, lambda: SimulatedCamera(world, "kinect_v2")):
+            with self.assertRaises(CameraError) as caught:
+                attempt()
+            self.assertEqual(caught.exception.code, "kinect_not_found")
+        world.command({"cmd": "kinect", "connected": True})
+        self.assertEqual(SimulatedCamera(world, "kinect_v2").read().source, "kinect_v2")
 
     def test_hidden_joints_are_not_visible(self):
         world = SimWorld()

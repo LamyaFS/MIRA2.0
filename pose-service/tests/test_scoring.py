@@ -206,7 +206,7 @@ class Endpoint(unittest.TestCase):
 
 class Settings(unittest.TestCase):
     def test_scoring_section(self):
-        example = (Path(__file__).resolve().parent.parent / "config.example.ini").read_text(encoding="utf-8")
+        example = (Path(__file__).resolve().parent.parent / "config.example.ini").read_text(encoding="utf-8").replace("source = kinect_yolo", "source = none")
         with temp_dir() as tmp:
             cfg = Path(tmp) / "c.ini"
             cfg.write_text(example, encoding="utf-8")
@@ -234,7 +234,7 @@ class Settings(unittest.TestCase):
                 (Path(tmp) / f"jetson_5fold_Es{n}.pt").write_bytes(b"not the pinned model")
             with self.assertRaisesRegex(ModelError, "SHA-256 does not match"):
                 load_scoring_models(ScoringSettings(enabled=True, model_dir=tmp))
-        Config(model_path="x").validate()
+        Config(model_path="x", source="none").validate()
 
 
 MODEL_DIR = os.environ.get("MIRA_SCORING_MODEL_DIR")

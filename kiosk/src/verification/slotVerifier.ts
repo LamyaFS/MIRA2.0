@@ -7,7 +7,7 @@
 //   checks, POST /v1/verify, then finalize_set_attempt (retried; idempotent).
 // * Bouts of an attempt are saved with its set_attempt_id (provisional until
 //   finalize accepts or rejects them).
-// * Webcam (limited) / no camera: no recognition; unverified_manual.
+// * Kinect lost: no recognition; unverified_manual.
 // Never throws into the UI; a failure never blocks the patient.
 
 import type { ApiDone, ApiResult } from '../mira2/api.ts';
@@ -179,9 +179,6 @@ export class SlotVerifier {
     this.set(state);
     const attempt = decision.attempt;
     if (decision.kind === 'accept') {
-      // The buffer opened for a camera set (e.g. laptop camera, "limited") is
-      // closed too: a running set blocks camera changes and participant updates.
-      if (attempt.mode !== 'manual') void stopSetBuffer(this.deps.pose, this.slot, key);
       this.finalize(attempt, 'unverified_manual', actualReps, null, decision.reason);
       return { kind: 'accepted', outcome: 'unverified_manual' };
     }

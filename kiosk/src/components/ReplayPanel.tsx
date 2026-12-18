@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { selectCamera, type CameraSourceId } from '../camera/cameras';
+import { returnToKinect } from '../camera/cameras';
 import {
   describeRecording,
   fetchReplay,
@@ -57,12 +57,12 @@ export function ReplayPanel({ pose, onClose }: Props) {
     else setError(REPLAY_ERROR_TEXT[r.code] ?? 'The replay could not be changed.');
   }
 
-  async function backToCamera(source: CameraSourceId) {
+  async function backToKinect() {
     setBusy(true);
     setError(null);
-    const r = await selectCamera(pose, source);
+    const r = await returnToKinect(pose);
     setBusy(false);
-    if (!r.ok) setError(r.reason === 'set_active' ? (REPLAY_ERROR_TEXT.set_active ?? null) : 'The camera could not be changed.');
+    if (!r.ok) setError(r.reason === 'set_active' ? (REPLAY_ERROR_TEXT.set_active ?? null) : 'The Kinect could not be started.');
     void refresh();
   }
 
@@ -114,11 +114,8 @@ export function ReplayPanel({ pose, onClose }: Props) {
               <button className="btn btn-outline" disabled={busy} onClick={() => void run('restart')}>
                 Restart
               </button>
-              <button className="btn btn-outline" disabled={busy} onClick={() => void backToCamera('kinect_v2')}>
+              <button className="btn btn-outline" disabled={busy} onClick={() => void backToKinect()}>
                 Back to Kinect
-              </button>
-              <button className="btn btn-outline" disabled={busy} onClick={() => void backToCamera('webcam')}>
-                Back to laptop camera
               </button>
             </div>
           </div>

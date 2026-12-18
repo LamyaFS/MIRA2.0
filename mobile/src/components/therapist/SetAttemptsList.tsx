@@ -1,8 +1,8 @@
 // Therapist only (MIRA 2.0): the set attempts of one exercise — "Set 1: Verified",
 // "Set 1: Wrong exercise (looked like Arm Lift)", "Set 1, retry: Verified" —
 // each with its ACCEPTED bout scores and average, or "No movement score (reason)"
-// (never 0, never averaged; "—" when no accepted score). Shows whether it was a full Kinect assessment or a limited
-// laptop-camera session. Nothing is shown when there are no attempts (MIRA rows).
+// (never 0, never averaged; "—" when no accepted score). Shows whether it was a full Kinect assessment or a
+// manual check. Nothing is shown when there are no attempts (MIRA rows).
 
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -15,7 +15,6 @@ import {
   attemptsAverageLine,
   formatAverage,
   formatBoutScore,
-  LIMITED_NOTE,
   LOW_CONFIDENCE,
   type AttemptOutcome,
   type BoutScore,
@@ -43,7 +42,6 @@ export function SetAttemptsList({ attempts, scores }: { attempts: SetAttempt[]; 
         <Text style={[typography.label, styles.flex]}>Sets and checks</Text>
         {mode ? <Badge label={ASSESSMENT_LABELS[mode]} tone={mode === 'full' ? 'primary' : 'warning'} /> : null}
       </View>
-      {mode === 'limited' ? <Text style={typography.small}>{LIMITED_NOTE}</Text> : null}
       {results.map((result) => (
         <View key={result.attempt.id} style={styles.attempt}>
           <View style={styles.row}>

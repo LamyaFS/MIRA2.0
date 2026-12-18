@@ -49,9 +49,8 @@ against a running backend.
   their underscores turned into spaces.
 * Averages show **"—"** when no accepted bout has a score (attempt lists,
   `BoutScoresList`, `MovementScores`).
-* Assessment: **Full assessment (Kinect)** vs **Limited session (laptop
-  camera)**, from `assessment_mode` (or `camera_source = webcam`), with a note
-  saying limited sessions have no exercise check or score.
+* Assessment: **Full assessment (Kinect)** vs **Manual check**, from
+  `assessment_mode`. Replay tests are listed apart under "Test sessions".
 
 ## Code
 
@@ -79,7 +78,7 @@ Run from `mobile/`: `node --test $(find src -name "*.test.ts")` and
 What the tests cover: parsers for every new response (with the SQL shapes),
 attempt lines (verified / wrong / unverified / retry), accepted-only filtering
 and averages, the case where scoring is unavailable ("No movement score (…)",
-never 0, "—"), full vs limited labels, QR kinds (link vs lobby), lobby choices
+never 0, "—"), full vs manual labels, QR kinds (link vs lobby), lobby choices
 and join messages, group form validation (2–3 patients, dose rules, date,
 duplicates), patient privacy (no member data kept or shown), and face and
 navigation wording.

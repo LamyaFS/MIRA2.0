@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..cameras import CameraError
 from ..sources import Observation, TrackedPerson
 from .motion import REVEAL_ORDER, amplitude, pose, standing
 
@@ -22,9 +23,8 @@ from .motion import REVEAL_ORDER, amplitude, pose, standing
 # the speed: the real rep counters only accept >= 0.8 s above their threshold,
 # and only part of each movement is above it.
 MIN_REAL_REP_SECONDS = 2.2
-VIEWS = {  # image size and a plain pinhole for each simulated camera
+VIEWS = {  # image size and a plain pinhole for the simulated camera
     "kinect_v2": ((512, 424), 365.0),
-    "webcam": ((1280, 720), 900.0),
 }
 FACE_DIM = 128
 
@@ -78,6 +78,7 @@ class SimWorld:
         self.people: dict[str, SimPerson] = {}
         self.speed = 1.0
         self.paused = False
+        self.connected = True  # the simulated Kinect's cable (command "kinect")
         self._next_track = 1
         self._last: float | None = None
         self.events: list[str] = []
@@ -88,7 +89,9 @@ class SimWorld:
         with self.lock:
             if cmd == "reset":
                 self.people.clear()
-                self.speed, self.paused = 1.0, False
+                self.speed, self.paused, self.connected = 1.0, False, True
+            elif cmd == "kinect":  # unplug / plug in the simulated Kinect
+                self.connected = bool(body["connected"])
             elif cmd == "speed":
                 self.speed = float(min(max(float(body["value"]), 0.25), 8.0))
             elif cmd == "pause":
@@ -136,7 +139,7 @@ class SimWorld:
         return {"ok": True, **self.state()}
 
     def state(self) -> dict:
-        return {"speed": self.speed, "paused": self.paused,
+        return {"speed": self.speed, "paused": self.paused, "kinectConnected": self.connected,
                 "people": [p.summary() for p in self.people.values()]}
 
     def _new_track(self) -> int:
@@ -159,7 +162,7 @@ class SimWorld:
                 self._advance(p, dt)
                 if p.lost_for > 0:
                     continue
-                people.append(self._tracked(p, w, h, f, depth))
+                people.append(self._tracked(p, w, h, f))
         return Observation(now, source, depth, len(people), tuple(people), (w, h), None, None)
 
     def _advance(self, p: SimPerson, dt: float) -> None:
@@ -198,7 +201,7 @@ class SimWorld:
             joints = pose(None, 0.0, z=p.z)
         return {j: (x + p.x, y, z) for j, (x, y, z) in joints.items()}
 
-    def _tracked(self, p: SimPerson, w: int, h: int, f: float, depth: bool) -> TrackedPerson:
+    def _tracked(self, p: SimPerson, w: int, h: int, f: float) -> TrackedPerson:
         joints = self._joints(p)
         keypoints = np.zeros((17, 2))
         conf = np.zeros(17)
@@ -211,10 +214,7 @@ class SimWorld:
         box = np.array([xs.min() - 15, head_y, xs.max() + 15, ys.max() + 10], dtype=float)
         shown = set(REVEAL_ORDER[: int(round(p.revealed * len(REVEAL_ORDER)))]) - p.hidden
         conf[[j for j in range(5, 17) if j not in shown]] = 0.05
-        if depth:
-            kept = {j: joints[j] for j in shown}
-        else:  # RGB-only camera: image pixels (u, v, 0), as tracking.planar_joints gives them
-            kept = {j: (float(keypoints[j, 0]), float(keypoints[j, 1]), 0.0) for j in shown}
+        kept = {j: joints[j] for j in shown}
         return TrackedPerson(p.track_id, box, keypoints, conf, kept, frozenset(kept))
 
 
@@ -222,6 +222,8 @@ class SimulatedCamera:
     """An ObservationSource for CameraService: one synthetic frame every 1/30 s."""
 
     def __init__(self, world: SimWorld, source: str):
+        if not world.connected:
+            raise CameraError("kinect_not_found", "simulated Kinect unplugged")
         self.world = world
         self.source = source
         self.depth = source == "kinect_v2"
@@ -229,6 +231,8 @@ class SimulatedCamera:
 
     def read(self) -> Observation:
         time.sleep(1 / 30)
+        if not self.world.connected:
+            raise CameraError("kinect_not_found", "simulated Kinect unplugged")
         return self.world.observe(self.source, self.depth)
 
     def close(self) -> None:

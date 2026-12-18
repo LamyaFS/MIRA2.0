@@ -46,7 +46,7 @@ test('attempt lines: verified, wrong exercise (named), retry, unverified', () =>
   assert.equal(attemptLine(attempt(1, 1, 'wrong_exercise')), 'Set 1: Wrong exercise');
   assert.equal(attemptLine(attempt(1, 2, 'verified')), 'Set 1, retry: Verified');
   assert.equal(attemptLine(attempt(1, 3, 'verified')), 'Set 1, retry 2: Verified');
-  assert.equal(attemptLine(attempt(2, 1, 'unverified_manual', { cameraSource: 'webcam', assessmentMode: 'limited' })),
+  assert.equal(attemptLine(attempt(2, 1, 'unverified_manual', { assessmentMode: 'manual', scoreUnavailableReason: 'no_camera' })),
     'Set 2: Unverified (camera could not check)');
   assert.match(attemptLine(attempt(2, 1, 'uncertain')), /^Set 2: Unverified \(/);
   assert.match(attemptLine(attempt(2, 1, 'insufficient_tracking')), /^Set 2: Unverified \(/);
@@ -76,9 +76,9 @@ test('only ACCEPTED bouts are kept; MIRA rows (no attempt, no status) count as a
 test('an unavailable score is "No movement score (reason)", never 0', () => {
   const wrong = attempt(1, 1, 'wrong_exercise', { predictedExercise: 'E1' });
   const retry = attempt(1, 2, 'verified');
-  const limited = attempt(2, 1, 'unverified_manual', { cameraSource: 'webcam', assessmentMode: 'limited' });
+  const manual = attempt(2, 1, 'unverified_manual', { assessmentMode: 'manual', scoreUnavailableReason: 'no_camera' });
   const unscored = attempt(3, 1, 'verified', { scoreUnavailableReason: 'model_unavailable' });
-  const results = attemptResults([wrong, retry, limited, unscored], [
+  const results = attemptResults([wrong, retry, manual, unscored], [
     bout(retry.id, 1, 40), bout(retry.id, 2, 30, { lowConfidence: true }), bout(unscored.id, 1, null, { reason: 'unavailable' }),
   ]);
   assert.deepEqual(results.map((r) => r.line), [
@@ -87,7 +87,7 @@ test('an unavailable score is "No movement score (reason)", never 0', () => {
   assert.equal(results[0]!.noScore, 'No movement score (wrong exercise)');
   assert.equal(results[1]!.average?.ts, 35);
   assert.equal(results[1]!.noScore, null);
-  assert.equal(results[2]!.noScore, 'No movement score (laptop camera: no depth, so no scoring)');
+  assert.equal(results[2]!.noScore, 'No movement score (camera not available)');
   assert.equal(results[3]!.noScore, 'No movement score (scoring not available)');
   for (const r of results) {
     const text = patientAttemptScore(r);
@@ -101,15 +101,13 @@ test('an unavailable score is "No movement score (reason)", never 0', () => {
   assert.equal(noScoreReason(attempt(1, 1, 'verified'), [bout('x', 1, null, { reason: 'two_people' })]), 'more than one person in view');
 });
 
-test('full Kinect assessment vs limited laptop-camera session', () => {
+test('full Kinect assessment vs manual check', () => {
   assert.equal(assessmentOf([attempt(1, 1, 'verified'), attempt(2, 1, 'verified')]), 'full');
-  assert.equal(assessmentOf([attempt(1, 1, 'verified'), attempt(2, 1, 'unverified_manual', { assessmentMode: 'limited' })]), 'limited');
-  assert.equal(assessmentOf([attempt(1, 1, 'unverified_manual', { assessmentMode: null, cameraSource: 'webcam' })]), 'limited');
+  assert.equal(assessmentOf([attempt(1, 1, 'verified'), attempt(2, 1, 'unverified_manual', { assessmentMode: 'manual' })]), 'manual');
   assert.equal(assessmentOf([attempt(1, 1, 'verified', { assessmentMode: null, cameraSource: null })]), null);
   assert.equal(assessmentOf([]), null);
   assert.equal(ASSESSMENT_LABELS.full, 'Full assessment (Kinect)');
-  assert.equal(ASSESSMENT_LABELS.limited, 'Limited session (laptop camera)');
-  assert.match(PATIENT_ASSESSMENT_LABELS.limited, /laptop camera/);
+  assert.equal(PATIENT_ASSESSMENT_LABELS.manual, 'Checked by staff');
 });
 
 test('set_attempts rows: strict parse, grouped and ordered; failures mean "unavailable"', () => {

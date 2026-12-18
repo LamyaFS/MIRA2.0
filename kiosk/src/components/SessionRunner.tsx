@@ -26,6 +26,7 @@ import type { Bout } from '../monitoring/bouts';
 import { recordAttemptBoutScore, recordBoutScore, updateSession } from '../services/kiosk';
 import type { BoutSaveOutcome } from '../monitoring/boutSave';
 import type { KioskSession, KioskSessionExercise, SessionUpdateRequest, SessionUpdateResult } from '../types';
+import { CameraBanner } from './CameraBanner';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Countdown } from './Countdown';
 import { ExerciseImage } from './ExerciseImage';
@@ -33,9 +34,11 @@ import { ExerciseResultScreen } from './ExerciseResultScreen';
 import { ExecuteScreen, PrepareScreen } from './ExerciseScreens';
 import { IndividualIdentityBar } from './IndividualIdentityBar';
 import { useIndividualIdentity } from '../identity/useIndividualIdentity';
+import { useKinect } from '../camera/useKinect';
 import { useMira2Api } from '../mira2/context';
 import { mira2Flags } from '../mira2/env';
 import { Icon } from './Icon';
+import { KinectNotice } from './KinectStatus';
 import { SessionSummary } from './SessionSummary';
 
 const BEFORE_YOU_START = [
@@ -80,6 +83,9 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
   const inFlight = useRef(false); // one request at a time
   // MIRA 2.0 face ID: recognise this patient (only if a face is saved).
   const mira2Api = useMira2Api();
+  // No exercise starts without the Kinect. A running exercise is never stopped by
+  // a lost camera: a notice is shown and staff can count by hand until it is back.
+  const { gate: kinect } = useKinect(mira2Api, phase.kind !== 'complete' && !gone);
   const [faceIdOn] = useState(() => mira2Flags().faceId);
   const identity = useIndividualIdentity(mira2Api, faceIdOn, session.sessionId);
 
@@ -199,7 +205,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
   }
 
   async function begin() {
-    if (!current) return;
+    if (!current || !kinect.ok) return;
     const result = await send({ action: 'start_exercise', sessionId: session.sessionId, sequenceNumber: current.sequenceNumber });
     if (!result) return; // refused or duplicate
     setStatus(current.sequenceNumber, 'active');
@@ -256,7 +262,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
     phase.kind !== 'result' &&
     !((phase.kind === 'countdown' || phase.kind === 'exercise' || phase.kind === 'prepare') && current);
   useVoiceCommands([
-    { id: 'continue-session', run: () => setPhase({ kind: 'prepare' }), enabled: showsPlan && !!current && !busy },
+    { id: 'continue-session', run: () => setPhase({ kind: 'prepare' }), enabled: showsPlan && !!current && !busy && kinect.ok },
     { id: 'finish-session', run: () => void advance(exercises), enabled: showsPlan && !current && !busy },
     { id: 'end-session', run: secondary.onEnd, enabled: showsPlan && !busy, confirm: 'end the session' },
   ]);
@@ -338,6 +344,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
         error={error}
         onBegin={() => void begin()}
         onBackToPlan={() => setPhase({ kind: 'overview' })}
+        kinect={kinect}
         {...secondary}
       />
     );
@@ -388,7 +395,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
                     <button
                       className="card plan-item plan-item-current"
                       onClick={() => setPhase({ kind: 'prepare' })}
-                      disabled={busy}
+                      disabled={busy || !kinect.ok}
                       aria-label={`Exercise ${exercise.sequenceNumber} of ${total}: ${exerciseTitle(exercise)}, ${dose(exercise)}. Open.`}
                     >
                       {body}
@@ -447,12 +454,16 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
             <p className="message message-error action-bar-error" role="alert">
               {error}
             </p>
+          ) : current && !kinect.ok ? (
+            <div className="action-bar-error">
+              <KinectNotice gate={kinect} />
+            </div>
           ) : null}
           <button className="btn btn-outline btn-lg action-secondary" onClick={secondary.onEnd} disabled={busy}>
             <Icon name="xCircle" /> End Session
           </button>
           {current ? (
-            <button className="btn btn-primary btn-lg action-primary" onClick={() => setPhase({ kind: 'prepare' })} disabled={busy}>
+            <button className="btn btn-primary btn-lg action-primary" onClick={() => setPhase({ kind: 'prepare' })} disabled={busy || !kinect.ok}>
               {started ? 'Continue Session' : 'Start Session'} <Icon name="arrowRight" />
             </button>
           ) : (
@@ -467,6 +478,7 @@ export function SessionRunner({ session, onClosed, onAdminAllowedChange }: Props
 
   return (
     <>
+      {phase.kind === 'exercise' && !kinect.ok && kinect.kind === 'disconnected' ? <CameraBanner problem="unavailable" /> : null}
       {screen}
       {identity.registered && (phase.kind === 'prepare' || phase.kind === 'exercise') ? (
         <IndividualIdentityBar api={mira2Api} slot={identity.fresh ? identity.slot : null} />

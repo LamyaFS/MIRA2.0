@@ -1,5 +1,5 @@
-// TESTING: is the pose service replaying recorded Kinect data, or running the
-// EXPERIMENTAL webcam mode? (polls GET /v1/cameras; both get a permanent banner)
+// TESTING: is the pose service replaying recorded Kinect data? (polls
+// GET /v1/cameras; a replay gets a permanent banner)
 
 import { useEffect, useState } from 'react';
 
@@ -8,22 +8,14 @@ import { fetchCameras, isReplaySource } from './cameras';
 
 const POLL_MS = 2_000;
 
-export interface TestCameraState {
-  replay: boolean;
-  experimental: boolean;
-}
-
-export function useTestCamera(pose: PoseClient | null): TestCameraState {
-  const [state, setState] = useState<TestCameraState>({ replay: false, experimental: false });
+export function useReplayActive(pose: PoseClient | null): boolean {
+  const [replay, setReplay] = useState(false);
   useEffect(() => {
     if (!pose) return;
     let stopped = false;
     const poll = async () => {
       const { status } = await fetchCameras(pose);
-      if (stopped) return;
-      const replay = status !== null && isReplaySource(status.active);
-      const experimental = status !== null && status.state === 'running' && status.active === 'webcam' && status.capabilities.experimental;
-      setState((old) => (old.replay === replay && old.experimental === experimental ? old : { replay, experimental }));
+      if (!stopped) setReplay(status !== null && isReplaySource(status.active));
     };
     void poll();
     const timer = setInterval(() => void poll(), POLL_MS);
@@ -32,9 +24,5 @@ export function useTestCamera(pose: PoseClient | null): TestCameraState {
       clearInterval(timer);
     };
   }, [pose]);
-  return state;
-}
-
-export function useReplayActive(pose: PoseClient | null): boolean {
-  return useTestCamera(pose).replay;
+  return replay;
 }

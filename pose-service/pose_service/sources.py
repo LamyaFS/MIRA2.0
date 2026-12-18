@@ -35,9 +35,8 @@ class PoseFrame:
 
 @dataclass(frozen=True)
 class TrackedPerson:
-    """One tracked person in one frame. `joints` are metric 3D (depth cameras) or,
-    for RGB-only cameras, image pixels as (u, v, 0.0) for the 2D rep signals only.
-    `visible`: COCO 5..16 with keypoint confidence >= threshold and (depth cameras)
+    """One tracked person in one frame. `joints` are metric 3D (metres).
+    `visible`: COCO 5..16 with keypoint confidence >= threshold and
     a valid depth."""
 
     track_id: int
@@ -54,7 +53,7 @@ class TrackedPerson:
 @dataclass(frozen=True)
 class Observation:
     t: float
-    source: str  # kinect_v2 | webcam | synthetic | replay | recording (testing)
+    source: str  # kinect_v2 | synthetic | replay | recording (testing)
     depth: bool  # metric 3D joints available
     persons: int  # people the tracker reported in this frame
     people: tuple[TrackedPerson, ...] = ()

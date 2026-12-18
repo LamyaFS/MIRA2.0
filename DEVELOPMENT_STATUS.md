@@ -2,7 +2,29 @@
 
 Resume point for development. Keep it short and current.
 
-## Completion cycle (2026-12-15) — current state
+## Kinect-only release (2026-12-18, v2.1.0) — current state
+
+Decision (user, 2026-12-18): laptop-camera support is removed; the **Kinect v2 is the only
+live camera**. The sections below describe earlier states; where they mention the laptop
+camera, MotionBERT or the experimental webcam mode, that code no longer exists.
+
+* Removed: webcam source, 2-D counters and limited mode, MotionBERT lifting and its
+  offline evaluation, experimental panels/banners/labels, camera selector and its flag,
+  webcam configuration keys. No Python or npm package was used only by that code.
+* Added: the Kinect requirement (`kinectGate`, `useKinect`, `KinectStatus`): "Kinect not
+  connected", and nothing live starts until it is ready. Migration
+  `20261218100000_mira2_kinect_only.sql` refuses new webcam attempts (old rows stay
+  readable). The simulation can unplug its simulated Kinect (`errors`, part B).
+* Unchanged: Kinect preprocessing, models and their SHA-256 pins, scoring, voice and
+  assistant, navigation (simulated), replay and simulation as testing tools.
+
+@@RESULTS@@
+
+**Physical validation: none yet with a Kinect.** To do:
+`docs/mira2/submission-checklist.md` (18 rows, ~60 min), then
+`docs/mira2/physical-testing-checklist.md`.
+
+## Completion cycle (2026-12-15) — history
 
 Request: "MIRA 2.0 — Final Completion and Validation" plus LLM/voice support.
 Five parallel streams (pose, model audit, database+mobile, dashboard, voice),

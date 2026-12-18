@@ -210,8 +210,10 @@ const fin = (over: Record<string, unknown> = {}) => ({ action: "finalize_set_att
 test("start_set_attempt", () => {
   assert.deepEqual(validateStartAttempt(start()), { ok: true, request: { action: "start_set_attempt", sessionId: SESSION,
     sequenceNumber: 1, setNumber: 1, cameraSource: "kinect_v2", assessmentMode: "full", testLabel: null } });
-  assert.equal(startCode(start({ camera_source: "webcam", assessment_mode: "limited" })), "ok");
-  assert.equal(startCode(start({ camera_source: "webcam" })), "invalid_request", "webcam is never full");
+  for (const assessment_mode of ["full", "limited", "manual", "experimental_webcam"]) {
+    assert.equal(startCode(start({ camera_source: "webcam", assessment_mode })), "invalid_request", "the Kinect is the only live camera");
+  }
+  assert.equal(startCode(start({ assessment_mode: "limited" })), "invalid_request");
   assert.equal(startCode(start({ camera_source: "phone" })), "invalid_request");
   assert.equal(startCode(start({ camera_source: null, assessment_mode: "manual" })), "ok", "no camera: manual only");
   assert.equal(startCode(start({ camera_source: null })), "invalid_request", "no camera is never full");

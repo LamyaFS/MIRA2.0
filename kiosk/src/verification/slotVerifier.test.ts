@@ -18,7 +18,7 @@ async function settled() {
 }
 
 function harness(opts: {
-  mode?: 'full' | 'limited' | 'manual';
+  mode?: 'full' | 'manual';
   verify?: (key: string, slot: Slot) => Promise<VerifyAnswer>;
   attemptOk?: boolean;
   startFailures?: number; // the first N start_set_attempt calls fail transiently (code null)
@@ -54,7 +54,7 @@ function harness(opts: {
     },
     cameraInfo: async () => {
       const mode = opts.mode ?? 'full';
-      return { source: mode === 'manual' ? null : mode === 'full' ? 'kinect_v2' : 'webcam', mode };
+      return { source: mode === 'manual' ? null : 'kinect_v2', mode };
     },
     newKey: () => `key-${++n}`,
     now: () => 1000 * n,
@@ -184,36 +184,15 @@ test('service down or timeout: unverified_manual and the set completes', async (
   assert.deepEqual(await v.complete(5), { kind: 'accepted', outcome: 'unverified_manual' });
 });
 
-test('webcam (limited): no recognition call, unverified_manual / no_depth', async () => {
-  const h = harness({ mode: 'limited' });
-  const v = h.make();
-  await v.startSet(1);
-  assert.equal(h.starts[0]!.assessment_mode, 'limited');
-  assert.equal(h.starts[0]!.camera_source, 'webcam');
-  assert.deepEqual(await v.complete(5), { kind: 'accepted', outcome: 'unverified_manual' });
-  await settled();
-  assert.equal(h.verifies.length, 0);
-  assert.deepEqual([h.finals[0]!.outcome, h.finals[0]!.score_unavailable_reason], ['unverified_manual', 'no_depth']);
-});
-
-test('webcam (limited): the set buffer opened at the start is stopped at Complete Set', async () => {
-  // A buffer left running blocks camera changes ("set_active") after the session.
-  const h = harness({ mode: 'limited' });
-  const v = h.make();
-  const key = await v.startSet(1);
-  await v.complete(5);
-  await settled();
-  assert.deepEqual(h.posts.map(([p]) => p), ['/v1/set/start', '/v1/set/stop']);
-  assert.deepEqual(h.posts[1], ['/v1/set/stop', { slot: 'A', attemptKey: key }]);
-});
-
-test('manual (no camera): no set buffer at all', async () => {
+test('manual (Kinect lost): no recognition call, no set buffer, unverified_manual / no_camera', async () => {
   const h = harness({ mode: 'manual' });
   const v = h.make();
   await v.startSet(1);
   await v.complete(5);
   await settled();
   assert.equal(h.posts.length, 0);
+  assert.equal(h.verifies.length, 0);
+  assert.deepEqual([h.finals[0]!.outcome, h.finals[0]!.score_unavailable_reason], ['unverified_manual', 'no_camera']);
 });
 
 test('duplicate Complete Set taps: one verify, one finalize', async () => {

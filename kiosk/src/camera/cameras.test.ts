@@ -3,34 +3,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { PoseClient } from '../mira2/poseClient.ts';
-import {
-  assessmentMode,
-  cameraCounts,
-  canSwitch,
-  capabilityText,
-  checkBeforeStart,
-  CAMERA_STORAGE_KEY,
-  fetchCameras,
-  parseCameras,
-  rememberedSource,
-  rememberSource,
-  selectCamera,
-} from './cameras.ts';
+import { assessmentMode, CAMERA_SOURCES, capabilityText, fetchCameras, kinectGate, parseCameras, returnToKinect } from './cameras.ts';
 
 const KINECT = {
-  v: 1, active: 'kinect_v2', state: 'running', error: null,
-  sources: [
-    { id: 'kinect_v2', available: true, depth: true, label: 'Kinect v2 — RGB and depth' },
-    { id: 'webcam', available: true, depth: false, label: 'Laptop camera — RGB only', index: 0 },
-  ],
+  v: 1, active: 'kinect_v2', state: 'running', error: null, cameraLive: true, frameAgeMs: 20, cameraState: 'running',
+  sources: [{ id: 'kinect_v2', available: true, depth: true, label: 'Kinect v2 — RGB and depth' }],
   capabilities: { depth: true, exerciseRecognition: true, scoring: true, repCounting: ['E1', 'E2', 'E3', 'E4', 'E5'] },
 };
-const WEBCAM = { ...KINECT, active: 'webcam', capabilities: { depth: false, exerciseRecognition: false, scoring: false, repCounting: ['E1', 'E2', 'E5'] } };
 
 test('parses the contract body; rejects anything unexpected', () => {
   const s = parseCameras(KINECT)!;
   assert.equal(s.active, 'kinect_v2');
-  assert.equal(s.sources[1]!.index, 0);
+  assert.equal(s.live, true);
+  assert.equal(parseCameras({ ...KINECT, cameraLive: undefined })!.live, null);
+  assert.equal(parseCameras({ ...KINECT, cameraLive: 'yes' }), null);
   assert.equal(parseCameras({ ...KINECT, v: 2 }), null);
   assert.equal(parseCameras({ ...KINECT, active: 'phone' }), null);
   assert.equal(parseCameras({ ...KINECT, state: 'on' }), null);
@@ -39,55 +25,46 @@ test('parses the contract body; rejects anything unexpected', () => {
   assert.equal(parseCameras({ ...KINECT, active: null, state: 'failed', error: 'kinect_not_found' })!.error, 'kinect_not_found');
 });
 
-test('plain capability messages; webcam = limited, Kinect = full', () => {
-  const webcam = parseCameras(WEBCAM)!;
-  assert.match(capabilityText(webcam), /^Laptop camera: movement scores and exercise recognition are not available/);
-  assert.equal(assessmentMode(webcam), 'limited');
+test('the Kinect v2 is the only live camera; a webcam is not a known source', () => {
+  assert.deepEqual([...CAMERA_SOURCES], ['kinect_v2', 'replay', 'recording']);
+  assert.equal(parseCameras({ ...KINECT, active: 'webcam' }), null);
+  assert.equal(kinectGate(true, parseCameras({ ...KINECT, active: 'webcam' })).ok, false);
+});
+
+test('what works right now, in plain words; assessment mode', () => {
+  assert.match(capabilityText(parseCameras(KINECT)!), /^Repetition counting, exercise recognition and movement scores are available/);
+  const noScorer = parseCameras({ ...KINECT, capabilities: { ...KINECT.capabilities, scoring: false } })!;
+  assert.equal(capabilityText(noScorer), 'Not available right now: movement scores.');
   assert.equal(assessmentMode(parseCameras(KINECT)), 'full');
   assert.equal(assessmentMode(null), 'manual');
   assert.equal(assessmentMode(parseCameras({ ...KINECT, state: 'failed' })), 'manual');
-  assert.equal(cameraCounts(webcam, 'E3'), false);
-  assert.equal(cameraCounts(webcam, 'E5'), true);
-  const noScorer = parseCameras({ ...KINECT, capabilities: { ...KINECT.capabilities, scoring: false } })!;
-  assert.match(capabilityText(noScorer), /movement scores not available/);
 });
 
-test('switching: never during a set, only to an available source, not to itself', () => {
-  const s = parseCameras(KINECT);
-  assert.deepEqual(canSwitch(s, 'webcam', true), { ok: false, reason: 'set_active' });
-  assert.deepEqual(canSwitch(s, 'webcam', false), { ok: true });
-  assert.deepEqual(canSwitch(s, 'kinect_v2', false), { ok: false, reason: 'already' });
-  assert.deepEqual(canSwitch(null, 'webcam', false), { ok: false, reason: 'unknown' });
-  const noWebcam = parseCameras({ ...KINECT, sources: [KINECT.sources[0], { ...KINECT.sources[1], available: false }] });
-  assert.deepEqual(canSwitch(noWebcam, 'webcam', false), { ok: false, reason: 'unavailable' });
-  assert.deepEqual(canSwitch(parseCameras({ ...KINECT, state: 'starting' }), 'webcam', false), { ok: false, reason: 'starting' });
-});
-
-test('before a session: checked, never switched silently', () => {
-  const kinect = parseCameras(KINECT);
-  assert.deepEqual(checkBeforeStart(kinect, true, 'kinect_v2'), { ok: true, notice: null });
-  const mismatch = checkBeforeStart(kinect, true, 'webcam');
-  assert.equal(mismatch.ok, true);
-  assert.match((mismatch as { notice: string }).notice, /MIRA is using the Kinect v2.*Last time you chose the Laptop camera/);
-  assert.equal(checkBeforeStart(parseCameras({ ...KINECT, active: null, state: 'stopped' }), true, null).ok, false);
-  const failed = checkBeforeStart(parseCameras({ ...KINECT, active: null, state: 'failed', error: 'kinect_not_found' }), true, null);
-  assert.deepEqual(failed, { ok: false, message: 'The Kinect v2 was not found. Check that it is plugged in and powered.' });
-  // Service unreachable: sessions still run by hand.
-  assert.equal(checkBeforeStart(null, false, 'kinect_v2').ok, true);
-});
-
-test('remembered choice in storage; bad or missing values are ignored', () => {
-  const data = new Map<string, string>();
-  const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
-  assert.equal(rememberedSource(store), null);
-  rememberSource(store, 'webcam');
-  assert.equal(data.get(CAMERA_STORAGE_KEY), 'webcam');
-  assert.equal(rememberedSource(store), 'webcam');
-  data.set(CAMERA_STORAGE_KEY, 'phone');
-  assert.equal(rememberedSource(store), null);
-  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('full'); } };
-  assert.equal(rememberedSource(broken), null);
-  assert.doesNotThrow(() => rememberSource(broken, 'kinect_v2'));
+test('live work starts only with the Kinect running and delivering frames', () => {
+  assert.deepEqual(kinectGate(true, parseCameras(KINECT)), { ok: true, replay: false });
+  // Not answered yet / starting: wait, no alarm.
+  for (const gate of [
+    kinectGate(null, null),
+    kinectGate(true, parseCameras({ ...KINECT, state: 'starting', cameraLive: false })),
+    kinectGate(true, parseCameras({ ...KINECT, cameraLive: false })),
+  ]) {
+    assert.equal(!gate.ok && gate.kind, 'checking');
+  }
+  // Disconnected, service down, stopped, unknown: blocked, with what to do.
+  const missing = kinectGate(true, parseCameras({ ...KINECT, state: 'failed', error: 'kinect_not_found', cameraLive: false }));
+  assert.deepEqual(missing, {
+    ok: false, kind: 'disconnected',
+    message: 'The Kinect v2 is not connected. Plug in its power adapter and its USB 3.0 cable. Exercises can start as soon as it is ready.',
+  });
+  for (const gate of [
+    kinectGate(false, null),
+    kinectGate(true, null),
+    kinectGate(true, parseCameras({ ...KINECT, active: null, state: 'stopped', cameraLive: false })),
+    kinectGate(true, parseCameras({ ...KINECT, state: 'failed', error: 'kinect_no_frames' })),
+    kinectGate(true, parseCameras({ ...KINECT, state: 'failed', error: 'something_new' })),
+  ]) {
+    assert.equal(!gate.ok && gate.kind, 'disconnected');
+  }
 });
 
 function fakeClient(answers: Record<string, { status: number; body: unknown }>): PoseClient & { posts: unknown[] } {
@@ -102,13 +79,13 @@ function fakeClient(answers: Record<string, { status: number; body: unknown }>):
   };
 }
 
-test('client: 409 set_active, unreachable, success', async () => {
-  assert.deepEqual(await selectCamera(fakeClient({ 'POST /v1/camera': { status: 409, body: { code: 'set_active' } } }), 'webcam'), { ok: false, reason: 'set_active' });
-  assert.deepEqual(await selectCamera(fakeClient({}), 'webcam'), { ok: false, reason: 'unreachable' });
-  const c = fakeClient({ 'POST /v1/camera': { status: 200, body: WEBCAM } });
-  const ok = await selectCamera(c, 'webcam');
-  assert.equal(ok.ok && ok.status.active, 'webcam');
-  assert.deepEqual(c.posts[0], { source: 'webcam' });
+test('client: status, and back to the Kinect after a replay', async () => {
+  assert.deepEqual(await returnToKinect(fakeClient({ 'POST /v1/camera': { status: 409, body: { code: 'set_active' } } })), { ok: false, reason: 'set_active' });
+  assert.deepEqual(await returnToKinect(fakeClient({})), { ok: false, reason: 'unreachable' });
+  const c = fakeClient({ 'POST /v1/camera': { status: 200, body: KINECT } });
+  const ok = await returnToKinect(c);
+  assert.equal(ok.ok && ok.status.active, 'kinect_v2');
+  assert.deepEqual(c.posts[0], { source: 'kinect_v2' });
   assert.deepEqual(await fetchCameras(fakeClient({})), { reachable: false, status: null });
   assert.equal((await fetchCameras(fakeClient({ 'GET /v1/cameras': { status: 200, body: KINECT } }))).status?.active, 'kinect_v2');
 });

@@ -13,7 +13,7 @@ import numpy as np
 
 from pose_service import __main__ as cli
 from pose_service.api import Control
-from pose_service.cameras import (CameraError, CameraFrame, KinectV2Camera, WebcamCamera, lookup_face_px,
+from pose_service.cameras import (CameraError, CameraFrame, KinectV2Camera, lookup_face_px,
                                   register_color, undistort_maps)
 from pose_service.config import Config
 from pose_service.faces import Face, FaceRunner, FaceSettings, HeadArea, associate, match, summarize_enrollment
@@ -48,7 +48,7 @@ def person(track_id, joints, box=LEFT_BOX, visible=None, head=None):
 
 
 def obs(t, *people, depth=True, persons=None, face_image=None):
-    return Observation(t, "kinect_v2" if depth else "webcam", depth, len(people) if persons is None else persons,
+    return Observation(t, "kinect_v2", depth, len(people) if persons is None else persons,
                        tuple(people), (512, 424), face_image, (lambda p: np.asarray(p, np.float32)) if face_image is not None else None)
 
 
@@ -77,87 +77,6 @@ def two_participants(hub, t=0.0):
 
 # ---------------------------------------------------------------- cameras
 class Cameras(unittest.TestCase):
-    def test_webcam_tries_directshow_then_media_foundation(self):
-        import cv2
-
-        class Cap:
-            def __init__(self, ok):
-                self.ok, self.released = ok, False
-
-            def isOpened(self):
-                return self.ok
-
-            def set(self, *a):
-                return True
-
-            def read(self):
-                return self.ok, np.zeros((720, 1280, 3), np.uint8)
-
-            def release(self):
-                self.released = True
-
-        tried = []
-
-        def factory(index, backend):
-            tried.append(backend)
-            return Cap(backend == cv2.CAP_MSMF)
-
-        with mock.patch("pose_service.cameras.os.name", "nt"):
-            cam = WebcamCamera(0, capture_factory=factory)
-        frame = cam.read()
-        self.assertEqual(tried, [cv2.CAP_DSHOW, cv2.CAP_MSMF])
-        self.assertIsNone(frame.depth_mm)
-        self.assertEqual(frame.source, "webcam")
-        with mock.patch("pose_service.cameras.os.name", "nt"), self.assertRaises(CameraError) as caught:
-            WebcamCamera(3, capture_factory=lambda i, b: Cap(False))
-        self.assertEqual(caught.exception.code, "webcam_not_found")
-
-    def test_webcam_pixel_format_is_opt_in_with_fallback(self):
-        import cv2
-
-        mjpg = cv2.VideoWriter_fourcc(*"MJPG")
-
-        class Cap:
-            def __init__(self, reads_with_mjpg=True):
-                self.calls, self.reads_with_mjpg = [], reads_with_mjpg
-
-            def isOpened(self):
-                return True
-
-            def set(self, prop, value):
-                self.calls.append((prop, value))
-                return True
-
-            def get(self, prop):
-                return {cv2.CAP_PROP_FOURCC: float(mjpg), cv2.CAP_PROP_FPS: 30.0}.get(prop, 0.0)
-
-            def read(self):
-                ok = self.reads_with_mjpg or (cv2.CAP_PROP_FOURCC, mjpg) not in self.calls
-                return ok, np.zeros((720, 1280, 3), np.uint8)
-
-            def release(self):
-                pass
-
-        caps = []
-
-        def factory(cap_kind):
-            def make(index, backend):
-                caps.append(cap_kind())
-                return caps[-1]
-            return make
-
-        with mock.patch("pose_service.cameras.os.name", "nt"):
-            WebcamCamera(0, capture_factory=factory(Cap))  # default: driver format untouched
-        self.assertNotIn(cv2.CAP_PROP_FOURCC, [p for p, _ in caps[-1].calls])
-        with mock.patch("pose_service.cameras.os.name", "nt"):
-            WebcamCamera(0, capture_factory=factory(Cap), fourcc="MJPG")
-        self.assertEqual(caps[-1].calls[0], (cv2.CAP_PROP_FOURCC, mjpg), "format before size (DirectShow)")
-        caps.clear()
-        with mock.patch("pose_service.cameras.os.name", "nt"):
-            WebcamCamera(0, capture_factory=factory(lambda: Cap(reads_with_mjpg=False)), fourcc="MJPG")
-        self.assertEqual(len(caps), 2, "same backend again without the format")
-        self.assertNotIn(cv2.CAP_PROP_FOURCC, [p for p, _ in caps[-1].calls])
-
     def test_kinect_absent_is_reported_not_raised_further(self):
         class NoSensor:
             closed = False
@@ -237,7 +156,7 @@ class CameraSwitching(unittest.TestCase):
             return src
 
         self.kinect_missing = False
-        self.service = CameraService(self.hub, open_source, lambda s: s == "webcam", retry_seconds=60)
+        self.service = CameraService(self.hub, open_source, lambda s: not self.kinect_missing, retry_seconds=0.1)
 
     def tearDown(self):
         self.service.shutdown()
@@ -249,36 +168,38 @@ class CameraSwitching(unittest.TestCase):
                                                 "repCounting": ["E1", "E2", "E3", "E4", "E5"]})
         self.assertTrue(wait_for(lambda: self.hub.latest_t is not None))
         epoch = self.hub.contexts["A"].reps.epoch
-        view = self.service.select("webcam")
+        view = self.service.select(None)
         self.assertTrue(self.opened[0].closed)
         self.assertEqual(view["capabilities"], {"depth": False, "exerciseRecognition": False, "scoring": False,
-                                                "repCounting": ["E1", "E2", "E5"]})
+                                                "repCounting": []})
         self.assertNotEqual(self.hub.contexts["A"].reps.epoch, epoch, "counters start again")
         self.service.probe_others().join(2)
-        sources = {s["id"]: s for s in self.service.cameras()["sources"]}
-        self.assertEqual((sources["webcam"]["available"], sources["webcam"]["index"]), (True, 0))
-        self.assertFalse(sources["kinect_v2"]["available"])
+        self.assertEqual([(s["id"], s["available"], s["depth"]) for s in self.service.cameras()["sources"]],
+                         [("kinect_v2", True, True)], "the Kinect is the only live camera")
 
     def test_missing_camera_is_failed_state_not_a_crash(self):
         self.kinect_missing = True
         with self.assertLogs("mira.pose", "WARNING"):
             view = self.service.select("kinect_v2")
-        self.assertEqual((view["state"], view["error"]), ("failed", "kinect_not_found"))
-        self.assertEqual(self.service.select("webcam")["state"], "running")
+        self.assertEqual((view["state"], view["error"], view["cameraLive"]), ("failed", "kinect_not_found", False))
+        self.kinect_missing = False  # plugged in: the service finds it by itself
+        self.assertTrue(wait_for(lambda: self.service.cameras()["cameraLive"], 3.0))
+        self.assertEqual(self.service.cameras()["error"], None)
 
     def test_refused_while_a_set_is_active(self):
         self.service.select("kinect_v2")
         self.hub.set_participants("s", {"A": None})
         self.hub.start_set("A", "E5", "k1")
         with self.assertRaises(HubError) as caught:
-            self.service.select("webcam")
+            self.service.select("synthetic")
         self.assertEqual((caught.exception.status, caught.exception.code), (409, "set_active"))
         self.hub.stop_set("A", "k1")
-        self.assertEqual(self.service.select("webcam")["active"], "webcam")
+        self.assertEqual(self.service.select("synthetic")["active"], "synthetic")
 
     def test_unknown_source_refused(self):
-        with self.assertRaises(HubError):
-            self.service.select("usb3")
+        for source in ("usb3", "webcam"):
+            with self.assertRaises(HubError):
+                self.service.select(source)
 
 
 # ---------------------------------------------------------------- slots and identity
@@ -462,7 +383,7 @@ class Visibility(unittest.TestCase):
         self.assertFalse(v.joints()["R_ANKLE"])
         self.assertEqual(v.ready_for(), 0.0)
 
-    def test_kinect_needs_depth_webcam_only_confidence(self):
+    def test_visible_joints_need_confidence_and_depth(self):
         xy = np.zeros((17, 2))
         for j in range(17):
             xy[j] = (100 + 10 * j, 50 + 15 * j)
@@ -475,13 +396,9 @@ class Visibility(unittest.TestCase):
         k = Intrinsics(365.0, 365.0, 256.0, 212.0)
         kinect = build_observation(CameraFrame(np.zeros((424, 512, 3), np.uint8), depth, 0.0, "kinect_v2", k),
                                    found, CameraSettings())
-        webcam = build_observation(CameraFrame(np.zeros((424, 512, 3), np.uint8), None, 0.0, "webcam", None),
-                                   found, CameraSettings())
         self.assertEqual(kinect.people[0].visible, frozenset(range(5, 17)) - {14, 15})
-        self.assertEqual(webcam.people[0].visible, frozenset(range(5, 17)) - {14})
-        self.assertEqual(webcam.people[0].joints[5], (150.0, 125.0, 0.0), "2D pixels for the rep signals")
 
-    def test_webcam_frames_never_reach_the_models(self):
+    def test_frames_without_depth_never_reach_the_models(self):
         calls = []
         hub = make_hub(activity=lambda seq: calls.append(seq) or SQUAT(seq))
         hub.set_participants("s", {"A": None})
@@ -494,7 +411,7 @@ class Visibility(unittest.TestCase):
         hub.stop_set("A", "k")
         frames, _ = hub.contexts["A"].frames.between(0, seconds)
         self.assertEqual(frames, [])
-        self.assertEqual(hub.status()["slots"][0]["reps"]["E3"], None)
+        self.assertEqual(hub.status()["slots"][0]["reps"], dict.fromkeys(("E1", "E2", "E3", "E4", "E5")))
         result = hub.verify("A", "E5", "k", None, None, [])
         self.assertEqual((result["outcome"], result["reason"]), ("insufficient_tracking", "no_depth"))
         self.assertEqual(calls, [])
@@ -684,7 +601,7 @@ class Http(unittest.TestCase):
         self.hub = make_hub(activity=SQUAT)
         self.cameras = FakeCameras()
         self.latest = LatestMessage()
-        self.server = FeedServer(Config(model_path="x").validate(), self.latest, lambda: {"ok": True}, port=0,
+        self.server = FeedServer(Config(model_path="x", source="none").validate(), self.latest, lambda: {"ok": True}, port=0,
                                  control=Control(self.cameras, self.hub))
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -777,8 +694,9 @@ class Http(unittest.TestCase):
         self.assertEqual(self.request("POST", "/v1/verify", {"slot": "A", "exercise": "E5", "attemptKey": "nope"})[0], 409)
         self.assertEqual(self.request("POST", "/v1/enroll/capture", {"slot": "C"})[0], 404)
         self.assertEqual(self.request("POST", "/v1/enroll/capture", {"slot": "A"})[1], {"ok": False, "reason": "unavailable"})
-        self.assertEqual(self.request("POST", "/v1/camera", {"source": "webcam"})[0], 200)
-        self.assertEqual(self.cameras.selected, ["webcam"])
+        self.assertEqual(self.request("POST", "/v1/camera", {"source": "webcam"})[0], 400)
+        self.assertEqual(self.request("POST", "/v1/camera", {"source": "kinect_v2"})[0], 200)
+        self.assertEqual(self.cameras.selected, ["kinect_v2"])
         text = json.dumps(participants)
         self.assertNotIn("embedding", text)
         self.assertNotIn("track", text.lower().replace("tracking", ""))
@@ -849,10 +767,10 @@ class ScoringUnavailable(unittest.TestCase):
         with self.assertRaises(HubError):
             hub.start_set("B", "E5", "k2")  # other slots still need participants
 
-    def test_webcam_bouts_say_no_depth(self):
+    def test_bouts_without_depth_say_no_depth(self):
         hub = make_hub(activity=SQUAT)
         hub.update(obs(0.0, person(1, pose("E5", 0)), depth=False))
-        server = FeedServer(Config(model_path="x").validate(), LatestMessage(), lambda: {}, port=0,
+        server = FeedServer(Config(model_path="x", source="none").validate(), LatestMessage(), lambda: {}, port=0,
                             control=Control(FakeCameras(), hub))
         port = server.server_address[1]
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -874,7 +792,7 @@ class ScoringUnavailable(unittest.TestCase):
         self.assertTrue(CameraService(make_hub(), lambda s: None, lambda s: False, scoring=True)
                         .capabilities("kinect_v2")["scoring"])
         self.assertFalse(CameraService(make_hub(), lambda s: None, lambda s: False, scoring=True)
-                         .capabilities("webcam")["scoring"])
+                         .capabilities(None)["scoring"])
 
 
 if __name__ == "__main__":

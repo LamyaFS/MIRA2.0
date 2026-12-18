@@ -14,20 +14,22 @@ A flag is on only when its value is exactly `true`. `kiosk/.env.mira2-demo.examp
 | `VITE_MIRA_SET_VERIFICATION_ENABLED` | End-of-set check (`/v1/verify`), set attempts, finalize |
 | `VITE_MIRA_GROUP_SESSIONS_ENABLED` | Group lobby, identification, group exercise screen |
 | `VITE_MIRA_FACE_ID_ENABLED` | Face enrollment and face identification on the identify screen |
-| `VITE_MIRA_CAMERA_SELECTION_ENABLED` | Camera card on home (`/v1/cameras`, `/v1/camera`) |
 | `VITE_MIRA_NAVIGATION_ENABLED` | Navigation mode, **simulation only**. This flag is kiosk-only and not yet in the contract. |
 | `VITE_MIRA_VERIFY_MAX_RETRIES` | Repeat attempts after a rejected or uncertain check (0–3, default 1) |
 | `VITE_MIRA2_MOCK` | DEV only: simulated server, camera and people. Production builds ignore it. |
 
-The MIRA 2.0 home replaces the robot home only when group, navigation or camera selection is on. The header reads
+The MIRA 2.0 home replaces the robot home only when group sessions or navigation is on. The header reads
 "MIRA 2.0" when any MIRA 2.0 flag is on.
 
 ## Screens and flow
 
-- **Home** (`Mira2Home`, `CameraCard`). Staff choose Standalone or Navigation, then Individual or Group. The camera card
-  lists the available cameras and what each can do. Webcam sets are "not verified, no depth". The chosen camera is
-  remembered in localStorage (`mira2.cameraSource`). The kiosk never switches cameras on its own. Switching is
-  disabled during a set, and a `409 set_active` is shown calmly.
+- **Home** (`Mira2Home`, `KinectCard`). Staff choose Standalone or Navigation, then Individual or Group. The Kinect card
+  shows whether the Kinect v2 is connected; there is no camera selector.
+- **Kinect required** (`camera/useKinect.ts`, `components/KinectStatus.tsx`). While the Kinect is missing, "Kinect not
+  connected" and what to do are shown, and nothing live can start: not from the home screen, the session plan, the
+  preparation screen, identification, a group exercise, face enrollment or a voice command. It unblocks by itself when
+  the Kinect is ready. If it is lost during an exercise, that exercise may be finished by hand (`unverified_manual`,
+  `no_camera`, no score) but the next one waits. Replay opens the gate too, with its red test banner.
 - **Group lobby** (`GroupLobby`). Shows the QR `MIRA-LOBBY:<token>` and a status for each slot (A–C). When the lobby is
   full, "Everyone is connected." is both shown and spoken.
 - **Identify and readiness** (`IdentifyScreen`). Linked, Identified and Ready are shown separately for each slot.
@@ -43,7 +45,7 @@ The MIRA 2.0 home replaces the robot home only when group, navigation or camera 
   shows scores.
 - **End-of-set verification** (`src/verification/`). Each slot runs its own machine. It handles verified, wrong
   exercise, uncertain, insufficient tracking, the retry limit, timeout, service down, duplicate and stale results.
-  Webcam sets are recorded as `unverified_manual` / `no_depth`. Results are finalized through the contract's
+  Results are finalized through the contract's
   attempt RPCs, and finalize is retried.
 - **Navigation** (`NavigationView`). This is a **SIMULATION**. It shows the pending request and a "Mark arrived"
   action, and the "Simulation" banner stays visible. No robot moves.
@@ -88,7 +90,7 @@ needs the real server.
 | Mock text in `dist/` | none |
 | Manual smoke test (mock, 1280×720) | home and group lobby render correctly |
 
-Not yet tested live: the pose service, the Edge Functions, a Kinect or webcam, and a real robot.
+Not yet tested live: the pose service, the Edge Functions, a Kinect, and a real robot.
 
 ## Completion work (2026-12-15)
 
@@ -135,11 +137,8 @@ a real person (see "Needs a person / camera" below).
   answering" when no data. Both only after a 4 s grace (no warnings while a
   screen is starting: "Starting the camera…" / "Connecting to the camera…"
   instead). `cameraLive: false` clears joints and readiness (never stale).
-  `lowFrameRate` shows a small "add light" hint.
-* **Scoring text with the laptop camera**: scoring = `/v1/health` scoring AND
-  `/v1/cameras` `capabilities.scoring` (the webcam reports the scorer loaded
-  but `capabilities.scoring: false`); "MIRA scores each group of 5" only when
-  scoring is actually available.
+* **Scoring text**: "MIRA scores each group of 5" appears only when `/v1/health` scoring AND
+  `/v1/cameras` `capabilities.scoring` are true.
 * **Navigation (simulation)**: "Staff: Send MIRA (simulated)" → a 12 s
   simulated trip with progress (every line says "simulated") → request marked
   `simulated_arrived` → individual QR flow (enrollment offered if needed) →
@@ -155,5 +154,5 @@ a real person (see "Needs a person / camera" below).
 
 Needs a person / camera to verify: enrollment end to end (both modes),
 automatic recognition in individual and group sessions, reconfirmation
-mid-set, inactivity thresholds, camera reconnect banner (pull the webcam),
+mid-set, inactivity thresholds, camera reconnect banner (unplug the Kinect),
 the simulated trip from a real "Call MIRA", and the 1280×800 screens by eye.

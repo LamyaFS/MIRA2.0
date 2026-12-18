@@ -147,7 +147,7 @@ class Recorder(unittest.TestCase):
 
     def test_only_the_kinect_is_recorded(self):
         with temp_dir() as tmp:
-            self._record(Path(tmp), source="webcam")
+            self._record(Path(tmp), source="replay")
             self.assertEqual(list(Path(tmp).glob("*.npz")), [])
 
     def test_no_patches_without_the_recorder(self):
@@ -339,7 +339,7 @@ class ReplayRoutes(unittest.TestCase):
 
 
 class ReplayConfig(unittest.TestCase):
-    BASE = "[service]\nmodel_path = C:/m.pt\n"
+    BASE = "[service]\nmodel_path = C:/m.pt\nsource = none\n"
 
     def _load(self, extra: str):
         with temp_dir() as tmp:

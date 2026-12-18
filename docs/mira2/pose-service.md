@@ -1,19 +1,19 @@
 # MIRA 2.0 — pose service
 
 Local service on `127.0.0.1:8766` (interface: [`CONTRACT.md`](CONTRACT.md) section 2).
-It turns one camera into per-patient (slot A/B/C) repetition counts, joint visibility,
+It turns the Kinect v2, the only live camera, into per-patient (slot A/B/C) repetition counts, joint visibility,
 exercise checks, bout scores and set verification. Single-person MIRA behaviour
 (`GET /v1/prediction`, `/v1/bout/<E>/...`) still works and means slot A.
 
 > **Status (2026-12-13):** all thresholds for identity and verification are
 > **provisional and not validated**. Nothing here has run with a Kinect connected to
-> the Windows laptop yet; webcam capture and GPU inference were exercised live.
+> the Windows laptop yet.
 
 ## Architecture
 
 ```
 camera (cameras.py) ──> YOLO11s-pose + ByteTrack, one inference per frame (tracking.py)
-   │                        └─ per tracked person: joints (3D with depth / 2D without), visibility
+   │                        └─ per tracked person: joints (3D from depth), visibility
    ├─> identity (identity.py): which track is which slot; face checks (faces.py)
    ├─> slots (slots.py): per slot FrameBuffer, RepCounters, visibility, set state
    │        └─ bouts: scoring.BoutAnalyzer per slot (shared models, one analysis at a time)
@@ -30,78 +30,32 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
 * Track IDs, coordinates, images and embeddings of people in view never leave the
   process and are never logged. The only embedding sent out is the enrolment result.
 
-## Cameras and capabilities
+## Camera and capabilities
 
 | `source` | How | Image for YOLO | Capabilities |
 |---|---|---|---|
 | `kinect_v2` (Windows) | Kinect SDK 2.0 (`Kinect20.dll`) via plain ctypes vtable calls (`kinect_sdk.py`, slots from the SDK's `Kinect.h`); colour mapped onto the depth image with `ICoordinateMapper.MapDepthFrameToColorSpace`, then both undistorted with the SDK depth intrinsics (libfreenect2 hands out an undistorted depth image) | registered 512x424 + depth (mm), depth intrinsics | depth, exercise recognition, scoring (if MIRA15 loaded), reps E1-E5 |
 | `kinect_v2` (Jetson) | libfreenect2 (`Freenect2Camera`, unchanged) | as before | same |
-| `webcam` | OpenCV `VideoCapture` (DirectShow, then Media Foundation) | camera image | reps E1, E2, E5 only (2D pixels); no recognition, no scoring |
 
 * Face recognition on the Kinect uses the full-HD colour image (faces are ~25 px on
   the 512x424 image at 2 m); person head keypoints are mapped into it through the
   same depth->colour map.
-* Webcam frames never reach the ST-GCN or the scorer: their bout/check replies say
-  `reason: "no_depth"`, verification says `insufficient_tracking` / `no_depth`.
 * `POST /v1/camera` is refused with 409 `set_active` while any slot has an active set.
   A switch clears tracks, identities, frame buffers, counters (new `repsEpoch`),
-  visibility and the mirror check. A missing camera gives `state: "failed"` with
-  `kinect_not_found` / `webcam_not_found`; the service keeps running and retries every 5 s.
-* Availability of the inactive camera is probed at start (opened briefly).
+  visibility and the mirror check. A missing Kinect gives `state: "failed"` with
+  `kinect_not_found`; the service keeps running and retries every 5 s.
 * **Watchdog** (`service.py`, `[watchdog]`, provisional values): no frame for > 2 s
   (> `first_frame_seconds` = 12 s for the first frame after opening: driver start-up and
-  model warm-up; without it every start logged a false stall and reopened the webcam)
+  model warm-up)
   → `cameraState: "stalled"`, then the camera is closed and reopened by itself after
   2, 5, 10 s (backoff resets after 30 s of normal running); each attempt is logged
-  once. A webcam whose rate DROPS below 12 frames/s over 20 s after running above it
-  is reopened too (at most once per 5 min). A webcam that is steadily slow from the
-  start is only reported (`lowFrameRate: true`): reopening cannot fix a slow format or
-  a dark room, so it is never reopened in a loop. A completely blocked driver read is
+  once. A completely blocked driver read is
   reported as stalled and recovered when the read returns; the camera is never released
-  from another thread (unsafe with OpenCV/DirectShow). A reopen clears everything like
+  from another thread. A reopen clears everything like
   a switch. While the newest frame is > 0.5 s old (`cameraLive: false`) no slot shows
   visibility, readiness or idle time: stale observations are never presented as live.
-* **Webcam frame rate (investigated 2026-12-14/15).** Observed: ~28-30 frames/s in
-  daylight on mains power; 7.3 frames/s right after a fresh start on mains power
-  (1280x720 YUY2, YOLO+track 30 ms/frame), and 7-10 frames/s for long periods on
-  battery (YOLO+track ~10-15 ms slower); once ~1 frame/s after ~50 min idle, fixed by
-  reopening. The 7.3 cap is camera-side: `VideoCapture.read()` waits ~105 ms per frame
-  while processing takes ~30 ms. Most likely: uncompressed YUY2 720p is limited to
-  ~7.5 frames/s on this USB 2 webcam, and auto-exposure lengthens frames in dim light
-  (DirectShow then lowers the rate). Power saving adds to it (slower inference, USB
-  selective suspend after long idle is a plausible cause of the 1 frame/s stall; not
-  confirmed). Recommended (needs a live trial, checklist W.5): `[camera] webcam_fourcc
-  = MJPG` in `config.ini` — MJPG usually gives 30 frames/s at 720p; if the driver
-  cannot open or read with it, the camera opens with the driver default instead
-  (tested). Good, even front lighting and mains power help.
-* The Kinect also shows up as a Windows camera; check `[camera] webcam_index`.
 * The mirror check has not been run with the Kinect SDK image; `flip_x` /
   `swap_left_right` may differ from the Jetson.
-
-## Experimental webcam mode (`lifting.py`; ON by default)
-
-The laptop webcam has no depth. When MotionBERT-Lite loads (pinned checkpoint SHA-256
-`9811155371db…148f`, code commit `705d3a9`, checked BEFORE `torch.load(weights_only=True)`),
-the webcam runs exercise recognition, MIRA15 scoring and E1–E5 counting on a lifted 3-D
-**estimate**, labelled "Experimental webcam estimate (MotionBERT)" everywhere:
-
-* Camera thread: only appends each routed slot's 2-D keypoints (confidence below
-  `keypoint_conf` = 0; `swap_left_right` applied) to an in-memory history (600 s). No
-  model work in the camera loop.
-* Lifting thread (`LiveLifter`): every 0.4 s lifts the newest `window_frames` (81, 30 Hz
-  grid) per slot and feeds the E3/E4/E5 counters; if a pass is slow, the next pass simply
-  lifts the newest window (older work is dropped). E1/E2 keep the 2-D image counters
-  (decided on KIMORE, see webcam3d-evaluation.md "Live experimental mode").
-* Bouts and set verification re-lift the whole interval from the 2-D history in one pass
-  (243-frame clips, flip averaged), then use the same skeleton-level inputs as the replay:
-  joints in the service convention for the activity model, `PoseFrame.mira15 = Lifted` for
-  MIRA15. Never the depth lift; estimated z is never written as depth.
-* Results carry `experimental: true` + the label; the kiosk saves them as
-  `experimental_webcam` test sessions. Kinect and replay paths are unchanged.
-* MotionBERT missing or wrong: one warning line, webcam = limited mode, service starts.
-
-`[experimental]` keys: `webcam_lifting` (true), `window_frames` (81; 27–243), `device`
-(auto | cpu | cuda[:N]), `motionbert_dir` (default `<repo>/models/motionbert`).
 
 ## Tracking and identity
 
@@ -119,7 +73,7 @@ the webcam runs exercise recognition, MIRA15 scoring and E1–E5 counting on a l
   then B, C: two people side by side are equally far from the centre); else nearest
   the image centre. Places are the patients' own left/right as they face MIRA (the
   dashboard cards run A, B, C left to right); the camera preview (`/stream`) shows the
-  camera's view, so with the un-mirrored webcam Patient A appears on the preview's
+  camera's view, so with an un-mirrored image Patient A appears on the preview's
   RIGHT. A Kinect image found mirrored (mirror check `labels_swapped` →
   `swap_left_right = true`) flips the order (`image_mirrored`). In a group, a first
   confirmation with a bystander or someone missing, and a reconfirmation while another
@@ -160,8 +114,7 @@ the webcam runs exercise recognition, MIRA15 scoring and E1–E5 counting on a l
 
 ## Visibility
 
-A joint is visible in a frame when its keypoint confidence ≥ `keypoint_conf` (0.3) and,
-with the Kinect, it has a valid depth (0.5-4.5 m). It is reported visible when seen in
+A joint is visible in a frame when its keypoint confidence ≥ `keypoint_conf` (0.3) and it has a valid depth (0.5-4.5 m). It is reported visible when seen in
 ≥ 50 % of the last 0.5 s. `readyForSeconds` = how long all 12 have been visible.
 
 ## Set verification (`verification.py`, thresholds echoed in every reply)
@@ -189,8 +142,7 @@ recorded MIRA sets before clinical use.
 
 Scoring is optional at run time. `/v1/health` reports `scoring` (a scorer is loaded) and
 `scoringReason`: `null`, `disabled`, `mira15_missing`, `mira15_pin_mismatch` or
-`mira15_load_failed`; `/v1/cameras` capabilities say `scoring: false` then (always false
-on the webcam). Missing or changed files never stop the service and are never loaded
+`mira15_load_failed`; `/v1/cameras` capabilities say `scoring: false` then. Missing or changed files never stop the service and are never loaded
 (pins are checked before any checkpoint is opened); bouts then return `scored: false`,
 `reason: "unavailable"`. There is no fallback to the KIMORE models (`[scoring]`, kept,
 off). Exercise checks, rep counting and verification do not depend on scoring.
@@ -266,17 +218,13 @@ set MIRA_SCORING_MODEL_DIR=C:\Projects\MIRA2\models\scoring
   rules, verification decision table, faces/enrolment (fake engine), HTTP security,
   old routes, scoring unavailable.
 * Live: YOLO11s-pose + ByteTrack on GPU, imgsz 512, ~22-31 ms/frame (first call ~8 s
-  warm-up). YuNet on 1920x1080 (detected at 960 wide) 14.6 ms, SFace 5.3 ms. Laptop
-  webcam opened (1280x720) but delivers only **7.3 frames/s** (same at 640x480; the
-  camera, not the pipeline). Kinect: not connected; reported `kinect_not_found`, no crash.
-  `serve` ran end to end with the webcam (state, capabilities, `no_depth` bouts).
+  warm-up). YuNet on 1920x1080 (detected at 960 wide) 14.6 ms, SFace 5.3 ms.
+  Kinect: not connected; reported `kinect_not_found`, no crash.
 
 ## Known limitations
 
 * Kinect SDK path (registration, undistortion, colour mapping, mirror orientation)
   is untested on hardware.
-* Rep counting at the webcam's 7 fps and with 2D signals (E5 knee angle in the image
-  plane) is unvalidated.
 * Face recognition and identity thresholds, set-verification thresholds and the
   1 s track grace are provisional.
 * Face checks and enrolment run in the camera thread (~20 ms per check).

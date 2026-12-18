@@ -5,7 +5,7 @@
 // if they fail to load, the session still shows with an "AI scores unavailable" note.
 // MIRA 2.0: only ACCEPTED bouts are shown and averaged; when the robot recorded
 // set attempts, each attempt is listed (verified / wrong exercise / retry) with
-// its own bouts, and the full (Kinect) or limited (laptop camera) assessment.
+// its own bouts, and the full (Kinect) or manual assessment.
 
 import { testSessionLabel, TEST_SECTION_TITLE } from '@/lib/testSessions';
 import { useLocalSearchParams } from 'expo-router';

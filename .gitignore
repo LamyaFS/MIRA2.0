@@ -265,7 +265,3 @@ admin-pin*
 
 # Kinect session recordings (keypoints and depth samples of people; never commit)
 /recordings/
-
-# Webcam 3-D evaluation: per-recording clinical scores and logs stay local
-/evaluation/webcam3d/results/recordings.csv
-/evaluation/webcam3d/results/*.log

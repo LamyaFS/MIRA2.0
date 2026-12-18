@@ -139,7 +139,7 @@ Their previous rehabilitation history will be preserved.`,
           const { patient } = data;
           const active = data.assignments.filter((item) => item.isActive);
           const past = data.assignments.filter((item) => !item.isActive);
-          // Replay / experimental tests are never part of the patient's summary or averages.
+          // Replay tests are never part of the patient's summary or averages.
           const { genuine: sessions, tests } = splitTestSessions(data.sessions);
           const summary = computeProgressSummary(sessions);
 

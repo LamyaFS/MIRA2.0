@@ -297,9 +297,9 @@ export const ATTEMPT_OUTCOMES = [
   'in_progress', 'verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking', 'unverified_manual', 'abandoned',
 ] as const;
 export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
-export type CameraSource = 'kinect_v2' | 'webcam' | 'replay' | 'recording';
-// replay / experimental_webcam: TESTS (docs/mira2/replay.md), never a patient's assessment.
-export type AssessmentMode = 'full' | 'limited' | 'manual' | 'replay' | 'experimental_webcam';
+export type CameraSource = 'kinect_v2' | 'replay' | 'recording';
+// replay: a TEST (docs/mira2/replay.md), never a patient's assessment.
+export type AssessmentMode = 'full' | 'manual' | 'replay';
 
 export interface SetAttempt {
   id: string;
@@ -339,8 +339,8 @@ export function parseSetAttempt(row: unknown): SetAttempt | null {
     attemptNumber: r.attempt_number as number,
     outcome,
     predictedExercise: typeof r.predicted_exercise === 'string' ? r.predicted_exercise : null,
-    cameraSource: oneOf(r.camera_source, ['kinect_v2', 'webcam', 'replay', 'recording'] as const),
-    assessmentMode: oneOf(r.assessment_mode, ['full', 'limited', 'manual', 'replay', 'experimental_webcam'] as const),
+    cameraSource: oneOf(r.camera_source, ['kinect_v2', 'replay', 'recording'] as const),
+    assessmentMode: oneOf(r.assessment_mode, ['full', 'manual', 'replay'] as const),
     actualReps: typeof r.actual_reps === 'number' && Number.isFinite(r.actual_reps) ? r.actual_reps : null,
     scoreUnavailableReason: typeof r.score_unavailable_reason === 'string' ? r.score_unavailable_reason : null,
     ...(typeof r.test_label === 'string' ? { testLabel: r.test_label } : {}),
@@ -392,22 +392,15 @@ export function attemptLine(a: SetAttempt): string {
 
 export const ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
   full: 'Full assessment (Kinect)',
-  limited: 'Limited session (laptop camera)',
   manual: 'Manual check',
   replay: 'Replay — recorded Kinect data (test, not a patient assessment)',
-  experimental_webcam: 'Experimental webcam estimate (MotionBERT) — test, not a patient assessment',
 };
 
-export const LIMITED_NOTE =
-  'Limited session: the laptop camera has no depth, so MIRA counted repetitions but could not check the exercise or score it.';
-
 // The assessment of one exercise (or a whole session): full only when every
-// attempt was a full Kinect assessment; limited when any attempt was limited.
+// attempt was a full Kinect assessment; manual when any attempt was manual.
 export function assessmentOf(attempts: SetAttempt[]): AssessmentMode | null {
-  const modes = attempts.map((a) => a.assessmentMode ?? (a.cameraSource === 'webcam' ? 'limited' : null));
+  const modes = attempts.map((a) => a.assessmentMode);
   if (modes.includes('replay')) return 'replay'; // a test: shown as such, whatever else
-  if (modes.includes('experimental_webcam')) return 'experimental_webcam';
-  if (modes.includes('limited')) return 'limited';
   if (modes.includes('manual')) return 'manual';
   return modes.length > 0 && modes.every((m) => m === 'full') ? 'full' : null;
 }
@@ -419,9 +412,7 @@ export const UNAVAILABLE_REASONS: Record<string, string> = {
   scoring_unavailable: 'scoring not available',
   model_unavailable: 'scoring not available',
   scoring_disabled: 'scoring not available',
-  no_depth: 'laptop camera: no depth, so no scoring',
-  limited_mode: 'laptop camera: no depth, so no scoring',
-  webcam: 'laptop camera: no depth, so no scoring',
+  no_depth: 'no depth measurements, so no scoring',
   no_camera: 'camera not available',
   verification_timeout: 'the exercise check took too long',
   verification_unavailable: 'the exercise check was not available',
@@ -445,7 +436,6 @@ const humanize = (code: string) => code.replace(/_/g, ' ').trim();
 // Why an attempt has no score, in plain words.
 export function noScoreReason(a: SetAttempt, bouts: BoutScore[]): string {
   if (a.scoreUnavailableReason) return UNAVAILABLE_REASONS[a.scoreUnavailableReason] ?? humanize(a.scoreUnavailableReason);
-  if (a.assessmentMode === 'limited' || a.cameraSource === 'webcam') return UNAVAILABLE_REASONS.no_depth as string;
   const byOutcome = OUTCOME_REASONS[a.outcome];
   if (byOutcome) return byOutcome;
   const notScored = bouts.find((b) => !b.scored && b.reason);
@@ -494,15 +484,10 @@ export function legacyBouts(bouts: BoutScore[]): BoutScore[] {
 // The patient's own report of attempts: plain words, whole points out of 50.
 export const PATIENT_ASSESSMENT_LABELS: Record<AssessmentMode, string> = {
   full: 'Full check (depth camera)',
-  limited: 'Limited session (laptop camera)',
   manual: 'Checked by staff',
   // Never shown to patients (RLS hides test attempts); here for completeness.
   replay: 'Test (recorded data)',
-  experimental_webcam: 'Test (experimental)',
 };
-
-export const PATIENT_LIMITED_NOTE =
-  'This was a limited session with a laptop camera: MIRA counted your repetitions but could not check the exercise or give a movement score.';
 
 // "Score: 37 out of 50" or "No movement score (scoring not available)".
 export function patientAttemptScore(result: AttemptResult): string {

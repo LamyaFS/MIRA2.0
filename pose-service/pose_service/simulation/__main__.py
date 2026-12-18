@@ -6,7 +6,8 @@ Same pipeline objects and HTTP API as `serve`, wired to SimWorld instead of a
 camera, plus the simulation's own control routes (loopback, X-MIRA-Agent: 1):
   GET  /sim/state
   POST /sim/command  {"cmd": "enter"|"leave"|"move"|"exercise"|"stop"|"mirror"|
-                      "hide_joints"|"lose"|"face"|"speed"|"pause"|"resume"|"reset"|"camera"|"face_code", ...}
+                      "hide_joints"|"lose"|"face"|"speed"|"pause"|"resume"|"reset"|"camera"|"kinect"|"face_code", ...}
+  "kinect" {"connected": false|true} unplugs / plugs in the simulated Kinect;
   "reset" also interrupts a set left open by an aborted run; "face_code" returns a
   simulated person's SYNTHETIC face code (an earlier visit's enrolment).
 Refuses to listen on anything but 127.0.0.1, and never on the real service's port.
@@ -127,8 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     identity = IdentityManager(config.faces.match_threshold, config.faces.match_margin)
     hub = SlotHub(make_context, identity, legacy, synthetic_activity, config.flip_x)
     faces = SimFaceRunner(world, hub, config.faces.search_interval_s, config.faces.confirm_interval_s)
-    cameras = CameraService(hub, lambda source: SimulatedCamera(world, source), lambda source: True, faces,
-                            webcam_index=config.camera.webcam_index, scoring=True)
+    cameras = CameraService(hub, lambda source: SimulatedCamera(world, source), lambda source: world.connected, faces,
+                            scoring=True)
     control = Control(cameras, hub, faces, lock)
 
     def health() -> dict:
@@ -141,7 +142,6 @@ def main(argv: list[str] | None = None) -> int:
 
     server = SimServer(config, latest, health, control=control, world=world, cameras=cameras, mirror=mirror, hub=hub)
     cameras.select(config.camera_source or "kinect_v2")
-    cameras.probe_others()  # the other simulated camera shows as available
     log.warning(NOTE)
     log.info("simulated pose service on 127.0.0.1:%d", config.listen_port)
     try:

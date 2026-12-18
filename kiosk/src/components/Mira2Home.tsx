@@ -3,20 +3,19 @@
 //   Standalone  — individual (the existing robot-link QR flow, unchanged) or
 //                 group sessions (VITE_MIRA_GROUP_SESSIONS_ENABLED)
 //   Navigation  — call MIRA to your location, individual only (SIMULATION)
-//   Camera card — Kinect v2 / laptop camera (VITE_MIRA_CAMERA_SELECTION_ENABLED)
-// Before a mode starts, the camera is checked (never switched silently).
+//   Kinect card — is the Kinect v2 connected? (the only live camera)
+// No mode starts until the Kinect is ready (camera/cameras.ts kinectGate).
 
 import { useEffect, useState } from 'react';
 
-import { checkBeforeStart } from '../camera/cameras';
-import { useCameras } from '../camera/useCameras';
+import { useKinect } from '../camera/useKinect';
 import type { Mira2Api } from '../mira2/api';
 import type { Mira2Flags } from '../mira2/flags';
 import type { NavigationRequest } from '../navigation/navigation';
 import { fetchRobotState } from '../services/kiosk';
-import { CameraCard } from './CameraCard';
 import { GroupSession } from './GroupSession';
 import { Icon } from './Icon';
+import { KinectCard } from './KinectStatus';
 import { NavigationView, SimulationBanner } from './NavigationView';
 import { RobotHome } from './RobotHome';
 
@@ -35,8 +34,7 @@ const POLL_MS = 5000;
 
 export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedChange, onAdminAllowedChange }: Props) {
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
-  const [blocked, setBlocked] = useState<string | null>(null);
-  const cameras = useCameras(api, flags.cameraSelection && mode.kind === 'home');
+  const kinect = useKinect(api, mode.kind === 'home');
 
   // A session started from the phone while the mode screen is open: hand over.
   useEffect(() => {
@@ -63,16 +61,10 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
     };
   }, [api.mock, mode.kind, onSessionStarted]);
 
-  const check = flags.cameraSelection ? checkBeforeStart(cameras.status, cameras.reachable !== false, cameras.remembered) : null;
-
-  function go(next: Mode) {
-    if (check && !check.ok) {
-      setBlocked(check.message);
-      return;
-    }
-    setBlocked(null);
-    setMode(next);
-  }
+  const blocked = !kinect.gate.ok;
+  const go = (next: Mode) => {
+    if (!blocked) setMode(next);
+  };
 
   const back = () => setMode({ kind: 'home' });
 
@@ -121,7 +113,7 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
   }
 
   return (
-    <main className={`screen mira2-home ${flags.cameraSelection ? '' : 'mira2-home-no-camera'}`}>
+    <main className="screen mira2-home">
       <header className="mira2-home-head">
         <h1 className="display">
           Welcome to <span className="accent">MIRA 2.0</span>
@@ -137,11 +129,11 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
           <h2 className="mode-title">Standalone</h2>
           <p className="mode-text">{flags.groupSessions ? 'Individual and group sessions here at MIRA.' : 'Individual sessions here at MIRA.'}</p>
           <div className="mode-actions">
-            <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'individual' })}>
+            <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'individual' })} disabled={blocked}>
               <Icon name="user" /> Individual session
             </button>
             {flags.groupSessions ? (
-              <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'group' })}>
+              <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'group' })} disabled={blocked}>
                 <Icon name="dumbbell" /> Group session
               </button>
             ) : null}
@@ -156,7 +148,7 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
             <p className="mode-text">Call MIRA to your location from the app. Individual sessions only.</p>
             <p className="mode-sim">Simulation — MIRA does not move.</p>
             <div className="mode-actions">
-              <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'navigation' })}>
+              <button className="btn btn-primary btn-lg" onClick={() => go({ kind: 'navigation' })} disabled={blocked}>
                 Wait for calls <Icon name="arrowRight" />
               </button>
             </div>
@@ -164,25 +156,9 @@ export function Mira2Home({ api, flags, refreshKey, onSessionStarted, onLinkedCh
         ) : null}
       </section>
 
-      {flags.cameraSelection ? (
-        <aside className="mira2-home-camera">
-          <CameraCard
-            status={cameras.status}
-            reachable={cameras.reachable}
-            remembered={cameras.remembered}
-            switching={cameras.switching}
-            error={cameras.error}
-            onChoose={(source) => void cameras.choose(source)}
-          />
-          {check && check.ok && check.notice ? <p className="message message-info">{check.notice}</p> : null}
-        </aside>
-      ) : null}
-
-      {blocked ? (
-        <p className="message message-error mira2-home-blocked" role="alert">
-          <Icon name="alert" /> {blocked}
-        </p>
-      ) : null}
+      <aside className="mira2-home-camera">
+        <KinectCard kinect={kinect} />
+      </aside>
     </main>
   );
 }

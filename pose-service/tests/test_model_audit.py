@@ -121,9 +121,9 @@ class Mira15Rules(unittest.TestCase):
         self.assertEqual((out["scored"], out["ts"], out["spread"], out["po"], out["cf"]), (True, 43.3, 1.9, None, None))
         self.assertFalse(out["lowConfidence"])
 
-    def test_rgb_only_camera_never_reaches_the_scorer(self):
-        # Webcam frames never enter a slot's frame buffer (slots.SlotContext.observe: depth only),
-        # so a webcam bout finds an empty buffer: unavailable, no score, no model call.
+    def test_empty_buffer_never_reaches_the_scorer(self):
+        # Frames without depth never enter a slot's frame buffer (slots.SlotContext.observe),
+        # so such a bout finds an empty buffer: unavailable, no score, no model call.
         fake = FakeMira15({"ok": True, "score": 40.0, "valid": True})
         out = BoutAnalyzer(FrameBuffer(), ScoringSettings(), None, SQUAT, mira15=fake).bout("E5", 0.0, 20.0)
         self.assertEqual((out["scored"], out["reason"], fake.calls), (False, "unavailable", 0))

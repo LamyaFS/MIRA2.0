@@ -28,9 +28,6 @@ export function reportedProblem(since: { problem: CameraProblem; atMs: number } 
 }
 
 export const CAMERA_PROBLEM_TEXT: Record<CameraProblem, string> = {
-  reconnecting: 'Camera reconnecting… MIRA pauses counting for a moment. Please stay where you are.',
-  unavailable: 'The camera is not answering. Staff can count by hand with +1 until it is back.',
+  reconnecting: 'Kinect disconnected — reconnecting… MIRA pauses counting. Please stay where you are. Staff: check its power and USB 3.0 cable.',
+  unavailable: 'The Kinect is not available. Staff: check its power and USB 3.0 cable. This exercise can be counted by hand with +1 until it is back.',
 };
-
-// Steady low frame rate (the camera still works): a small hint, never alarming.
-export const LOW_FPS_HINT = 'Camera is slow — add light in front of the patients.';

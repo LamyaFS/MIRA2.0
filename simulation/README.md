@@ -65,7 +65,8 @@ node simulation/run.mjs individual            # visible Chrome
 node simulation/run.mjs all --headless --speed 4
 ```
 
-Scenarios: `individual`, `group2`, `group3`, `navigation`, `errors`.
+Scenarios: `individual`, `group2`, `group3`, `navigation`, `errors` (includes unplugging
+the simulated Kinect: nothing can start until it is back).
 
 ## Accounts (local stack only)
 

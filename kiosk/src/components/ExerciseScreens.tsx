@@ -15,6 +15,7 @@ import {
 import { completionValues, prescribedTotalRepetitions } from '../execution/exerciseResults';
 import { REST_END_CUES, repetitionCues, setCompleteCues } from '../execution/liveCues';
 import { afterSetComplete, formatRest, secondsLeft } from '../execution/restBetweenSets';
+import type { KinectGate } from '../camera/cameras';
 import { dose, exerciseTitle } from '../lib/format';
 import { instructionSteps } from '../lib/videoMedia';
 import { SET_COMPLETE_TEXT } from '../monitoring/cameraReps';
@@ -44,6 +45,7 @@ import { DoseTiles } from './DoseTiles';
 import { ExerciseImage } from './ExerciseImage';
 import { ExerciseVideo } from './ExerciseVideo';
 import { Icon } from './Icon';
+import { KinectNotice } from './KinectStatus';
 import { MonitorDebugOverlay } from './MonitorDebugOverlay';
 import { MonitorDevPanel } from './MonitorDevPanel';
 import { MonitorNotice } from './MonitorNotice';
@@ -101,9 +103,10 @@ interface PrepareProps extends Position, SecondaryActions {
   error: string | null;
   onBegin: () => void;
   onBackToPlan: () => void;
+  kinect: KinectGate; // the exercise starts only with the Kinect ready
 }
 
-export function PrepareScreen({ exercise, index, total, busy, error, onBegin, onSkip, onBackToPlan }: PrepareProps) {
+export function PrepareScreen({ exercise, index, total, busy, error, onBegin, onSkip, onBackToPlan, kinect }: PrepareProps) {
   const resuming = exercise.status === 'active';
   const steps = instructionSteps(exercise.instructions);
   // Spoken guidance: existing name, dose and instructions only; off until Play Audio.
@@ -119,7 +122,7 @@ export function PrepareScreen({ exercise, index, total, busy, error, onBegin, on
     action();
   };
   useVoiceCommands([
-    { id: 'ready', run: withSilence(onBegin), enabled: !busy },
+    { id: 'ready', run: withSilence(onBegin), enabled: !busy && kinect.ok },
     { id: 'back-to-plan', run: withSilence(onBackToPlan), enabled: !busy },
     { id: 'skip-exercise', run: withSilence(onSkip), enabled: !busy, confirm: 'skip this exercise' },
     { id: 'play-audio', run: speech.listen, enabled: speech.supported && speech.hasContent && !speech.speaking },
@@ -195,11 +198,15 @@ export function PrepareScreen({ exercise, index, total, busy, error, onBegin, on
           <p className="message message-error action-bar-error" role="alert">
             {error}
           </p>
-        ) : null}
+        ) : kinect.ok ? null : (
+          <div className="action-bar-error">
+            <KinectNotice gate={kinect} />
+          </div>
+        )}
         <button className="btn btn-outline btn-lg action-secondary" onClick={withSilence(onSkip)} disabled={busy}>
           <Icon name="skip" /> Skip Exercise
         </button>
-        <button className="btn btn-primary btn-lg action-primary" onClick={withSilence(onBegin)} disabled={busy}>
+        <button className="btn btn-primary btn-lg action-primary" onClick={withSilence(onBegin)} disabled={busy || !kinect.ok}>
           {busy ? 'Please wait…' : resuming ? 'Resume Exercise' : 'I’m Ready — Start Exercise'} <Icon name="arrowRight" />
         </button>
       </footer>
@@ -432,9 +439,9 @@ export function ExecuteScreen({
           if (attemptId && onAttemptBoutResult) await onAttemptBoutResult(bout, result, attemptId);
           else console.warn('MIRA: bout not saved: no set attempt', { set: bout.setNumber, bout: bout.boutNumber });
           settleSave();
-        } else if (!result.experimental) {
+        } else {
           report(bout, result);
-        } // an experimental estimate is saved only with its set attempt (marks the session as a test)
+        }
         const line = scoreSpeech(result);
         if (line && mountedRef.current && scoreVoice) scoreVoice.speak(line, { onEnd: () => undefined, onError: () => undefined });
         if (result.check.result === 'different_exercise') holdWarning(bout.startMs);

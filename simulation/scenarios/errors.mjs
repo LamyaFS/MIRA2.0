@@ -5,7 +5,8 @@
 //  A  individual: missing joints, wrong exercise -> Watch Demonstration ->
 //     Repeat Set, completion blocked while an attempt is open, background
 //     person, wrong exercise -> Continue Without Score, late-arriving score
-//  B  webcam mode (staff switch the camera on the dashboard): count only, no scores
+//  B  Kinect disconnected: clear message, no session or exercise can start;
+//     everything continues when it is plugged in again
 //  C  session cancellation (End Session)
 //  D  group: unauthorized participant, duplicate scan, identity loss and
 //     recovery, dashboard reload during the session, End Session
@@ -205,40 +206,39 @@ export async function run(run) {
   });
 
   // ------------------------------------------------------------------ B
-  await run.step('B. Webcam mode: staff switch to the laptop camera (no scoring)', async () => {
+  await run.step('B. Kinect disconnected: live rehabilitation is held back', async () => {
     await pose({ cmd: 'leave', id: 'A1' }).catch(() => {}); // Farah walks away
     await run.tryClick(/^Finish|^Return to Start|^Modes/);
     await run.waitText(/Choose how MIRA works today/, 30000);
     const b = await newIndividual(run, therapist, exercises, 'Ghada', runId, { codes: ['E1'], sets: 1, reps: 5, rest_seconds: 10 });
-    const before = await poseGet('/v1/cameras');
-    run.check('Laptop camera shows as available', before?.sources?.some((c) => c.id === 'webcam' && c.available), JSON.stringify(before?.sources?.map((c) => `${c.id}:${c.available}`)));
-    const laptop = run.page.getByRole('radio', { name: /Laptop camera/ });
-    if ((await laptop.count()) > 0 && (await laptop.isEnabled())) {
-      run.log('Staff choose "Laptop camera" on the dashboard');
-      await laptop.click();
-      await run.wait(800);
-      await run.passPin().catch(() => {});
-    } else {
-      run.issue('No laptop-camera button on the home screen; switched through the simulation control instead');
-      await pose({ cmd: 'camera', source: 'webcam' });
-    }
-    await run.until(async () => (await poseGet('/v1/cameras'))?.active === 'webcam', { what: 'webcam active', timeout: 20000 });
-    await run.wait(2000);
-    await run.shot('webcam-selected');
+    const cameras = await poseGet('/v1/cameras');
+    run.check('The Kinect v2 is the only live camera offered', cameras?.sources?.filter((c) => !c.testing).map((c) => c.id).join() === 'kinect_v2');
+    run.check('The dashboard has no camera selector', (await run.page.getByRole('radio').count()) === 0);
+    const enabled = (name) => run.page.getByRole('button', { name }).first().isEnabled();
+    const unplug = async () => { run.log('The simulated Kinect is unplugged'); await pose({ cmd: 'kinect', connected: false }); await run.waitText(/Kinect not connected/, 20000); };
+    const plugIn = async (name) => { run.log('The simulated Kinect is plugged in again'); await pose({ cmd: 'kinect', connected: true }); await run.until(() => enabled(name), { what: 'Kinect ready', timeout: 40000 }); };
+
+    await unplug();
+    await run.shot('kinect-disconnected-home');
+    run.check('Home: "Kinect not connected" shown', /Kinect not connected/.test(await run.text()));
+    run.check('Home: individual session cannot be opened', !(await enabled(/^Individual session/)));
+    run.check('Home: group session cannot be opened', !(await enabled(/^Group session/)));
+    await plugIn(/^Individual session/);
+    run.check('Home: available again by itself after reconnecting', await enabled(/^Group session/));
+
     await toIndividualLink(run);
     await linkAndStart(run, b);
+    await run.until(() => run.has(/^Start Session/), { what: 'session plan', timeout: 30000 });
+    await unplug();
+    await run.shot('kinect-disconnected-session');
+    run.check('Session plan: the exercise cannot be started', !(await enabled(/^Start Session/)));
+    run.check('No set attempt was recorded while disconnected', (await sessionRecords(b.patientId)).attempts.length === 0);
+    await plugIn(/^Start Session/);
     await enterAndCalibrate(run, 'B1', 0);
     const result = await driveSession(run, { exercises, id: 'B1' });
-    run.check('Webcam session completed', result.completed);
+    run.check('The session completes after reconnecting', result.completed);
     const r = await sessionRecords(b.patientId);
-    run.check('Webcam attempts are marked as webcam', r.attempts.length > 0 && r.attempts.every((x) => x.camera_source === 'webcam'), r.attempts.map((x) => `${x.camera_source}/${x.assessment_mode}`).join(', '));
-    run.check('No scores saved in webcam mode', r.bouts.every((x) => !x.scored), `${r.bouts.length} bouts`);
-    await run.tryClick(/^Finish|^Return to Start|^Modes/);
-    await run.waitText(/Choose how MIRA works today/, 30000).catch(() => {});
-    const kinect = run.page.getByRole('radio', { name: /Kinect/ });
-    if ((await kinect.count()) > 0) { await kinect.click(); await run.wait(800); await run.passPin().catch(() => {}); }
-    else await pose({ cmd: 'camera', source: 'kinect_v2' });
-    await run.until(async () => (await poseGet('/v1/cameras'))?.active === 'kinect_v2', { what: 'Kinect active', timeout: 20000 });
+    run.check('All attempts are full Kinect attempts', r.attempts.length > 0 && r.attempts.every((x) => x.camera_source === 'kinect_v2' && x.assessment_mode === 'full'), r.attempts.map((x) => `${x.camera_source}/${x.assessment_mode}`).join(', '));
     await pose({ cmd: 'leave', id: 'B1' });
   });
 

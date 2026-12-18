@@ -1,4 +1,4 @@
--- MIRA 2.0 — replay / experimental test modes kept apart from genuine assessments (pgTAP).
+-- MIRA 2.0 — replay tests kept apart from genuine assessments (pgTAP).
 -- Synthetic data only. Runs inside a transaction and rolls back.
 -- Run locally with: npx supabase test db
 
@@ -57,7 +57,7 @@ set local role service_role;
 select is(pg_temp.start(1, 1, 'replay', 'full') ->> 'code', 'invalid_request', '1. replayed data is never a full assessment');
 select is(pg_temp.start(1, 1, 'kinect_v2', 'replay') ->> 'code', 'invalid_request', '2. replay mode needs a replay source');
 select is(pg_temp.start(1, 1, 'kinect_v2', 'experimental_webcam') ->> 'code', 'invalid_request',
-  '3. experimental_webcam is webcam only');
+  '3. the experimental webcam mode no longer exists');
 select is(pg_temp.start(1, 1, 'kinect_v2', 'full', 'TESTING/E_ID1/Es1') ->> 'code', 'invalid_request',
   '4. a genuine attempt has no test label');
 select is(pg_temp.start(1, 1, 'replay', 'replay', '../x') ->> 'code', 'invalid_request', '5. test label format');
@@ -86,8 +86,8 @@ select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'verified', 10) ->> 'accepted_bouts'
   '13. a replay set can be verified (real models on recorded data)');
 select is(pg_temp.start(2, 2, 'kinect_v2', 'full') ->> 'code', 'test_mode_mismatch',
   '14. a test session takes no genuine camera attempts');
-select is(pg_temp.start(2, 2, 'webcam', 'experimental_webcam') ->> 'code', 'test_mode_mismatch',
-  '15. nor another test mode');
+select is(pg_temp.start(2, 2, 'webcam', 'experimental_webcam') ->> 'code', 'invalid_request',
+  '15. nor a webcam one');
 reset role;
 select throws_ok($$update public.rehab_sessions set test_mode = null, test_label = null where id = pg_temp.sid(2)$$,
   '23514', null, '16. test_mode is never cleared');
@@ -111,13 +111,11 @@ select is((select test_label from public.set_attempts where id = pg_temp.a('S2A1
   '22. with its recording id');
 reset role;
 
--- Experimental webcam (23-24)
+-- The Kinect is the only live camera (23-24)
 set local role service_role;
-insert into a select 'S3A1', (pg_temp.start(3, 1, 'webcam', 'experimental_webcam') ->> 'attempt_id')::uuid;
-select is(pg_temp.fin(3, pg_temp.a('S3A1'), 'verified', 10) ->> 'ok', 'true', '23. experimental_webcam may be verified');
+select is(pg_temp.start(3, 1, 'webcam', 'limited') ->> 'code', 'invalid_request', '23. no laptop-camera attempts');
+select is(pg_temp.start(3, 1, 'kinect_v2', 'full') ->> 'ok', 'true', '24. the Kinect attempt starts');
 reset role;
-select is((select test_mode from public.rehab_sessions where id = pg_temp.sid(3)), 'experimental_webcam',
-  '24. and marks its session as a test');
 
 select * from finish();
 rollback;

@@ -43,8 +43,3 @@ test('not scored: explain only what the patient can fix', () => {
   assert.equal(scoreSpeech(notScored('unavailable')), null);
   assert.equal(scoreSpeech(notScored('too_long')), null);
 });
-
-test('an experimental webcam estimate is never spoken as a score', () => {
-  assert.equal(scoreSpeech({ ...scored(38.6), experimental: true } as BoutResult), null);
-  assert.equal(scoreSpeech({ ...scored(38.6), lowConfidence: true, experimental: true } as BoutResult), null);
-});

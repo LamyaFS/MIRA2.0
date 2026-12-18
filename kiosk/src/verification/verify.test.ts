@@ -25,8 +25,8 @@ const ANSWER = {
   v: 1, attemptKey: 'k1', outcome: 'verified', predicted: 'E5', confidence: 0.93, expectedProbability: 0.93,
   margin: 0.81, trackingSufficient: true, identityInterrupted: false, reason: null, thresholds: { min: 0.8 },
 };
-const start = (s: SetVerification, key: string, setNumber = 1, mode: 'full' | 'limited' | 'manual' = 'full') =>
-  beginAttempt(s, { key, setNumber, nowMs: 0, mode, cameraSource: mode === 'manual' ? null : mode === 'full' ? 'kinect_v2' : 'webcam' });
+const start = (s: SetVerification, key: string, setNumber = 1, mode: 'full' | 'manual' = 'full') =>
+  beginAttempt(s, { key, setNumber, nowMs: 0, mode, cameraSource: mode === 'manual' ? null : 'kinect_v2' });
 
 test('parses /v1/verify strictly', () => {
   assert.equal(parseVerify(ANSWER)!.outcome, 'verified');
@@ -88,11 +88,9 @@ test('timeout and service down -> unverified_manual (the set completes)', () => 
   }
 });
 
-test('webcam (limited) and no camera: no recognition, unverified_manual with a reason', () => {
-  const limited = requestComplete(start(initialVerification(1), 'k1', 1, 'limited'), 'k1', 1);
-  assert.deepEqual(limited.decision.kind === 'accept' && [limited.decision.outcome, limited.decision.reason], ['unverified_manual', 'no_depth']);
+test('no camera: no recognition, unverified_manual with a reason', () => {
   const manual = requestComplete(start(initialVerification(1), 'k1', 1, 'manual'), 'k1', 1);
-  assert.equal(manual.decision.kind === 'accept' && manual.decision.reason, 'no_camera');
+  assert.deepEqual(manual.decision.kind === 'accept' && [manual.decision.outcome, manual.decision.reason], ['unverified_manual', 'no_camera']);
 });
 
 test('duplicate taps and stale answers change nothing', () => {
@@ -133,15 +131,15 @@ test('repeat: same set number, new attempt; limited to maxRetries; never forced'
 });
 
 test('request bodies follow the contract', () => {
-  assert.deepEqual(startAttemptBody({ sessionId: 's', sequenceNumber: 2, setNumber: 1, cameraSource: 'webcam', mode: 'limited' }), {
-    action: 'start_set_attempt', session_id: 's', sequence_number: 2, set_number: 1, camera_source: 'webcam', assessment_mode: 'limited',
+  assert.deepEqual(startAttemptBody({ sessionId: 's', sequenceNumber: 2, setNumber: 1, cameraSource: 'kinect_v2', mode: 'full' }), {
+    action: 'start_set_attempt', session_id: 's', sequence_number: 2, set_number: 1, camera_source: 'kinect_v2', assessment_mode: 'full',
   });
   assert.deepEqual(
     verifyBody({ slot: 'B', exercise: 'E5', attemptKey: 'k', from: 123.4567, to: 168, checks: [{ result: 'match', detected: 'E5', confidence: 0.97 }] }),
     { slot: 'B', exercise: 'E5', attemptKey: 'k', from: 123.457, to: 168, bouts: [{ check: { result: 'match', detected: 'E5', confidence: 0.97 } }] },
   );
-  assert.deepEqual(finalizeBody({ attemptId: 'a', outcome: 'unverified_manual', actualReps: 5, result: null, scoreUnavailableReason: 'no_depth' }), {
-    action: 'finalize_set_attempt', attempt_id: 'a', outcome: 'unverified_manual', actual_reps: 5, score_unavailable_reason: 'no_depth',
+  assert.deepEqual(finalizeBody({ attemptId: 'a', outcome: 'unverified_manual', actualReps: 5, result: null, scoreUnavailableReason: 'no_camera' }), {
+    action: 'finalize_set_attempt', attempt_id: 'a', outcome: 'unverified_manual', actual_reps: 5, score_unavailable_reason: 'no_camera',
   });
   assert.deepEqual(parseStartAttempt({ attempt_id: 'a1', attempt_number: 2 }), { attemptId: 'a1', attemptNumber: 2 });
   assert.equal(parseStartAttempt({ attempt_id: 'a1', attempt_number: 0 }), null);

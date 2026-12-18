@@ -11,7 +11,6 @@ export function mira2Flags(): Mira2Flags {
     setVerification: import.meta.env.VITE_MIRA_SET_VERIFICATION_ENABLED,
     groupSessions: import.meta.env.VITE_MIRA_GROUP_SESSIONS_ENABLED,
     faceId: import.meta.env.VITE_MIRA_FACE_ID_ENABLED,
-    cameraSelection: import.meta.env.VITE_MIRA_CAMERA_SELECTION_ENABLED,
     navigation: import.meta.env.VITE_MIRA_NAVIGATION_ENABLED,
     maxRetries: import.meta.env.VITE_MIRA_VERIFY_MAX_RETRIES,
     mock: import.meta.env.VITE_MIRA2_MOCK,

@@ -59,7 +59,7 @@ test('no score is ever spoken, shown as 0 or averaged when scoring is unavailabl
   assert.match(SCORES_UNAVAILABLE_TEXT, /not available on this system yet/);
 });
 
-test('webcam: the scorer is loaded but the active camera cannot score -> unavailable', async () => {
+test('the scorer is loaded but no camera is running -> unavailable', async () => {
   const { combineScoring, parseCapabilityScoring, fetchScoringAvailable } = await import('./scoring.ts');
   assert.equal(parseCapabilityScoring({ capabilities: { scoring: false } }), false);
   assert.equal(parseCapabilityScoring({ capabilities: {} }), null);

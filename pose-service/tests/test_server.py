@@ -12,7 +12,7 @@ KIOSK = "http://127.0.0.1:8080"
 class Server(unittest.TestCase):
     def setUp(self):
         self.latest = LatestMessage()
-        config = Config(model_path="x").validate()
+        config = Config(model_path="x", source="none").validate()
         self.server = FeedServer(config, self.latest, lambda: {"ok": True, "modelSha256": "a" * 64, "source": "none", "mirrorCheck": "pending"}, port=0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -57,12 +57,12 @@ class Server(unittest.TestCase):
 
 class ConfigRules(unittest.TestCase):
     def test_loopback_only_and_valid_settings(self):
-        Config(model_path="x").validate()
+        Config(model_path="x", source="none").validate()
         for bad in (dict(listen_host="0.0.0.0"), dict(allowed_origins=("http://example.com",)),
                     dict(model_sha256="xyz"), dict(model_path=""), dict(source="camera"),
                     dict(window_seconds=0.5), dict(stride_seconds=5.0), dict(min_joint_fraction=0)):
             with self.subTest(bad=bad), self.assertRaises(ConfigError):
-                Config(**{"model_path": "x", **bad}).validate()
+                Config(**{"model_path": "x", "source": "none", **bad}).validate()
 
 
 if __name__ == "__main__":

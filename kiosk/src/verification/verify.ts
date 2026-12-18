@@ -10,13 +10,13 @@
 //   uncertain              -> no accusation; Retry / Continue Without Score
 //   insufficient_tracking  -> Continue Without Score (counted by hand)
 //   timeout / service down -> unverified_manual (the set completes)
-//   webcam (limited)       -> no recognition: unverified_manual, reason no_depth
+//   Kinect lost            -> no recognition: unverified_manual, reason no_camera
 // Repeat = same set number, new attempt; at most `maxRetries` extra attempts
 // per set (default 1); never forced. Results for an attempt that is no longer
 // current are ignored; duplicate taps start nothing.
 
 import { isFiniteNumber, isRecord } from '../mira2/poseClient.ts';
-import { EXPERIMENTAL_TEST_LABEL, verifiesSets, type AssessmentMode, type CameraSourceId } from '../camera/cameras.ts';
+import { verifiesSets, type AssessmentMode, type CameraSourceId } from '../camera/cameras.ts';
 import { EXERCISE_CODES, type ExerciseCode } from '../monitoring/types.ts';
 
 export const VERIFY_OUTCOMES = ['verified', 'wrong_exercise', 'uncertain', 'insufficient_tracking'] as const;
@@ -85,18 +85,7 @@ export interface ReviewMessage {
   text: string;
 }
 
-export function reviewMessage(
-  outcome: ReviewOutcome,
-  expected: string,
-  predicted: ExerciseCode | null,
-  mode?: AssessmentMode,
-): ReviewMessage {
-  const message = reviewMessageCore(outcome, expected, predicted);
-  // EXPERIMENTAL webcam mode: the check is an experimental estimate, and says so.
-  return mode === 'experimental_webcam' ? { ...message, text: `${message.text} (Experimental estimate from the laptop camera.)` } : message;
-}
-
-function reviewMessageCore(outcome: ReviewOutcome, expected: string, predicted: ExerciseCode | null): ReviewMessage {
+export function reviewMessage(outcome: ReviewOutcome, expected: string, predicted: ExerciseCode | null): ReviewMessage {
   const expectedName = isCode(expected) ? ACTIVITY_NAMES[expected] : 'this exercise';
   if (outcome === 'wrong_exercise') {
     const did = predicted && predicted !== expected ? ACTIVITY_NAMES[predicted] : 'a different movement';
@@ -164,15 +153,14 @@ export function beginAttempt(
 export type CompleteDecision =
   | { kind: 'ignore' } // duplicate tap, stale key or nothing running
   | { kind: 'verify'; attempt: Attempt } // ask /v1/verify
-  | { kind: 'accept'; attempt: Attempt; outcome: 'unverified_manual'; reason: 'no_depth' | 'no_camera' }; // no recognition possible
+  | { kind: 'accept'; attempt: Attempt; outcome: 'unverified_manual'; reason: 'no_camera' }; // no recognition possible
 
 // Complete Set tapped. Only the first tap for the current attempt counts.
 export function requestComplete(s: SetVerification, key: string, nowMs: number): { state: SetVerification; decision: CompleteDecision } {
   if (s.phase.kind !== 'in_set' || s.phase.attempt.key !== key) return { state: s, decision: { kind: 'ignore' } };
   const attempt = s.phase.attempt;
   if (!verifiesSets(attempt.mode)) {
-    const reason = attempt.mode === 'limited' ? 'no_depth' : 'no_camera';
-    return { state: { ...s, phase: { kind: 'accepted', attempt, outcome: 'unverified_manual' } }, decision: { kind: 'accept', attempt, outcome: 'unverified_manual', reason } };
+    return { state: { ...s, phase: { kind: 'accepted', attempt, outcome: 'unverified_manual' } }, decision: { kind: 'accept', attempt, outcome: 'unverified_manual', reason: 'no_camera' } };
   }
   return { state: { ...s, phase: { kind: 'checking', attempt, completedAtMs: nowMs } }, decision: { kind: 'verify', attempt } };
 }
@@ -301,7 +289,6 @@ export function startAttemptBody(input: {
     camera_source: input.cameraSource,
     assessment_mode: input.mode,
     ...(input.mode === 'replay' && input.testLabel ? { test_label: input.testLabel } : {}),
-    ...(input.mode === 'experimental_webcam' ? { test_label: EXPERIMENTAL_TEST_LABEL } : {}),
   };
 }
 

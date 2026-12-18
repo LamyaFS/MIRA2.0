@@ -52,7 +52,7 @@ Training source: `kimore_stgcn_yolo12.ipynb` (user's Downloads; cells cited belo
 | Output | Standardised value × train SD + mean = TS (unclamped; KIMORE frames can exceed 50) | Clamped to 0–50 and rounded to 0.1 (`scoring.py`) | verified |
 | Exercise selection | Head index 1..5 | `EXERCISES.index(code) + 1` (`scoring.py:239`) | verified (a wrong index would show in the regression) |
 | Invalid result | `valid: false` → "do not trust / display the score" | **Fixed:** previously scored with `lowConfidence`; now `scored: false, reason: not_visible`. Never a number, never 0. | verified (tests) |
-| Webcam | 3-D model; the card's 2-D variant is a different, worse model (not shipped) | Webcam frames never enter a slot's frame buffer. Bouts are `unavailable`; the scorer is never called. | verified; **keep disabled** |
+| Live input | 3-D model | Kinect v2 only (RGB + depth). No other live camera exists in MIRA 2.0. | verified |
 
 **Real-data check** (`tests/test_model_audit_kimore.py`):
 - **Input:** the 74 KIMORE Testing recordings, converted by the release's `kinect_to_mira15`, then through `Mira15Scorer.score` on CPU.
@@ -75,7 +75,7 @@ Training source: `kimore_stgcn_yolo12.ipynb` (user's Downloads; cells cited belo
    `all_seed` files matched the Jetson pins). No accuracy figure is quoted in the report.
 2. **Input image: the registered 512×424 Kinect image stays** for now. The guide specifies the
    1920×1080 colour image with depth registered to it; switching the Windows Kinect path cannot be
-   tested without the Kinect. Session B records sessions (`[recorder]`) so both can be compared.
+   tested without the Kinect. The physical Kinect tests record sessions (`[recorder]`) so both can be compared.
 3. **Accuracy figures:** none quoted (user decision).
 
 ## 3. Set verification (`verification.py`)

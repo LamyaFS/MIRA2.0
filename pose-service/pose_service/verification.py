@@ -7,7 +7,7 @@ Evidence:
   * the bout checks the kiosk already received (GET /v1/bout, every 5 repetitions).
 
 1. Tracking first -> insufficient_tracking, with a reason:
-     no_depth              RGB-only camera: recognition unavailable
+     no_depth              no depth data: recognition unavailable
      identity_interrupted  the slot's identity broke during the set
      too_short             fewer than min_seconds or min_frames
      not_tracked           the person was tracked in < min_tracked_fraction of frames

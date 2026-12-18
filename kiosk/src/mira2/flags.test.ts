@@ -7,8 +7,8 @@ import { anyMira2, readMira2Flags, usesMira2Home } from './flags.ts';
 test('every flag is off unless exactly "true": unset = MIRA behaviour', () => {
   const f = readMira2Flags({ production: false });
   assert.deepEqual(
-    [f.jointVisibility, f.setVerification, f.groupSessions, f.faceId, f.cameraSelection, f.navigation, f.mock],
-    [false, false, false, false, false, false, false],
+    [f.jointVisibility, f.setVerification, f.groupSessions, f.faceId, f.navigation, f.mock],
+    [false, false, false, false, false, false],
   );
   assert.equal(usesMira2Home(f), false);
   assert.equal(anyMira2(f), false);
@@ -16,10 +16,10 @@ test('every flag is off unless exactly "true": unset = MIRA behaviour', () => {
   assert.equal(readMira2Flags({ production: false, groupSessions: '1' }).groupSessions, false);
 });
 
-test('the MIRA 2.0 home appears only for group, navigation or camera selection', () => {
+test('the MIRA 2.0 home appears only for group sessions or navigation', () => {
   assert.equal(usesMira2Home(readMira2Flags({ production: false, jointVisibility: 'true' })), false);
   assert.equal(anyMira2(readMira2Flags({ production: false, jointVisibility: 'true' })), true);
-  for (const key of ['groupSessions', 'navigation', 'cameraSelection'] as const) {
+  for (const key of ['groupSessions', 'navigation'] as const) {
     assert.equal(usesMira2Home(readMira2Flags({ production: false, [key]: 'true' })), true, key);
   }
 });

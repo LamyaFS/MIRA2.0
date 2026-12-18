@@ -27,7 +27,7 @@ export default function TherapistSessionsScreen() {
   useRefreshOnFocus(sessions.refresh);
   const [filter, setFilter] = useState<Filter>('all');
 
-  // Replay / experimental tests are listed apart, never mixed with patients' sessions.
+  // Replay tests are listed apart, never mixed with patients' sessions.
   const split = useMemo(() => (sessions.data ? splitTestSessions(sessions.data) : null), [sessions.data]);
   const filtered = useMemo(
     () => (filter === 'all' ? split?.genuine : split?.genuine.filter((session) => session.status === filter)),

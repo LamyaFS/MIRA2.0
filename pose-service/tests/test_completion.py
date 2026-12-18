@@ -39,10 +39,9 @@ def slot(hub, name="A"):
 class ScriptedSource:
     """Frames at `fps`; `block_once` seconds of silence after the 5th frame (first open only)."""
 
-    def __init__(self, source, fps=60.0, block_once=0.0, slow_after=None, slow_fps=5.0, first_delay=0.0):
+    def __init__(self, source, fps=60.0, block_once=0.0, first_delay=0.0):
         self.source, self.fps, self.block, self.n, self.closed = source, fps, block_once, 0, False
         self.first_delay = first_delay
-        self.slow_after, self.slow_fps, self.started = slow_after, slow_fps, time.monotonic()
 
     def read(self):
         self.n += 1
@@ -50,9 +49,8 @@ class ScriptedSource:
             time.sleep(self.first_delay)
         if self.n == 5 and self.block:
             time.sleep(self.block)
-        slow = self.slow_after is not None and time.monotonic() - self.started > self.slow_after
-        time.sleep(1.0 / (self.slow_fps if slow else self.fps))
-        return obs(self.n / 30, person(1, pose("E5", 0)), depth=self.source == "kinect_v2")
+        time.sleep(1.0 / self.fps)
+        return obs(self.n / 30, person(1, pose("E5", 0)))
 
     def close(self):
         self.closed = True
@@ -88,7 +86,7 @@ class Watchdog(unittest.TestCase):
         self.assertTrue(wait_for(lambda: svc.cameras()["cameraLive"], 1.0))
 
     def test_slow_first_frame_after_opening_is_not_a_stall(self):
-        # Opening a webcam and warming up the models can delay the FIRST frame by seconds
+        # Opening a camera and warming up the models can delay the FIRST frame by seconds
         # (seen live: a false "stalled" + reopen at every start). Only first_frame_seconds applies then.
         hub, svc, opened = self.service(lambda s, i: ScriptedSource(s, first_delay=1.0),
                                         stall_seconds=0.4, stale_seconds=0.2, first_frame_seconds=3.0)
@@ -96,30 +94,8 @@ class Watchdog(unittest.TestCase):
         self.assertTrue(wait_for(lambda: svc.cameras()["cameraLive"], 3.0))
         self.assertEqual(len(opened), 1, "no reopen for a slow first frame")
 
-    def test_webcam_that_drops_is_reopened_at_most_once_per_cooldown(self):
-        hub, svc, opened = self.service(
-            lambda s, i: ScriptedSource(s, fps=60.0, slow_after=0.8 if i == 0 else 0.0),
-            min_fps=12.0, slow_seconds=0.5, slow_cooldown_seconds=60.0, stable_seconds=60.0)
-        with self.assertLogs("mira.pose", "WARNING") as logs:
-            svc.select("webcam")
-            self.assertTrue(wait_for(lambda: len(opened) == 2, 4.0))
-            time.sleep(1.5)
-        self.assertEqual(len(opened), 2, "the reopened camera stays slow: reported, not reopened again")
-        self.assertTrue(any("dropped" in line for line in logs.output))
-        self.assertTrue(svc.cameras()["lowFrameRate"])
-
-    def test_steady_low_rate_is_reported_never_reopened(self):
-        hub, svc, opened = self.service(lambda s, i: ScriptedSource(s, fps=5.0), min_fps=12.0, slow_seconds=0.5,
-                                        slow_cooldown_seconds=0.5)
-        svc.select("webcam")
-        self.assertTrue(wait_for(lambda: svc.cameras()["lowFrameRate"], 3.0))
-        time.sleep(1.5)
-        self.assertEqual(len(opened), 1)
-        view = svc.cameras()
-        self.assertEqual((view["cameraState"], view["state"]), ("running", "running"))
-
-    def test_kinect_is_never_reopened_for_being_slow(self):
-        hub, svc, opened = self.service(lambda s, i: ScriptedSource(s, fps=5.0), min_fps=12.0, slow_seconds=0.5)
+    def test_a_slow_camera_is_not_reopened(self):
+        hub, svc, opened = self.service(lambda s, i: ScriptedSource(s, fps=5.0))
         svc.select("kinect_v2")
         time.sleep(1.2)
         self.assertEqual(len(opened), 1)
@@ -131,8 +107,7 @@ class Watchdog(unittest.TestCase):
 
     def test_no_camera_is_not_live(self):
         svc = CameraService(make_hub(), lambda s: None, lambda s: False)
-        self.assertEqual(svc.liveness(), {"cameraLive": False, "frameAgeMs": None, "cameraState": None,
-                                          "lowFrameRate": False})
+        self.assertEqual(svc.liveness(), {"cameraLive": False, "frameAgeMs": None, "cameraState": None})
 
     def test_stale_frames_never_show_as_live(self):
         hub = make_hub()
@@ -158,14 +133,14 @@ class Config(unittest.TestCase):
         d = temp_dir()
         self.addCleanup(d.cleanup)
         path = Path(d.name) / "c.ini"
-        path.write_text("[service]\nmodel_path = x\n" + text, encoding="utf-8")
+        path.write_text("[service]\nmodel_path = x\nsource = none\n" + text, encoding="utf-8")
         return str(path)
 
     def test_new_sections(self):
-        c = load_config(self.write("[watchdog]\nstall_seconds = 3\nmin_fps = 0\nbackoff_seconds = 1, 4\n"
+        c = load_config(self.write("[watchdog]\nstall_seconds = 3\nbackoff_seconds = 1, 4\n"
                                    "[identity]\nnearby_iou = 0.4\nassign_ambiguity_ratio = 1.5\n"
                                    "[slots]\nidle_motion_fraction = 0.1\n"))
-        self.assertEqual((c.watchdog.stall_seconds, c.watchdog.min_fps, c.watchdog.backoff_seconds), (3.0, 0.0, (1.0, 4.0)))
+        self.assertEqual((c.watchdog.stall_seconds, c.watchdog.backoff_seconds), (3.0, (1.0, 4.0)))
         self.assertEqual((c.identity.nearby_iou, c.identity.assign_ambiguity_ratio, c.idle_motion_fraction), (0.4, 1.5, 0.1))
         for bad in ("[watchdog]\nstale_seconds = 5\n", "[identity]\nfoo = 1\n", "[slots]\nidle_motion_fraction = 2\n"):
             with self.subTest(bad=bad), self.assertRaises(ConfigError):

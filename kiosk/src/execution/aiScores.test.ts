@@ -12,7 +12,7 @@ const scored = (set: number, n: number, ts: number, spread: number | null, low =
 });
 
 test('no bouts: no score', () => {
-  assert.deepEqual(summarizeScores([]), { average: null, spread: null, scored: 0, lowConfidence: false, experimental: false, rows: [] });
+  assert.deepEqual(summarizeScores([]), { average: null, spread: null, scored: 0, lowConfidence: false, rows: [] });
 });
 
 test('average and spread of the scored bouts, rows in set order', () => {

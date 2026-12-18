@@ -283,14 +283,14 @@ class Settings(unittest.TestCase):
         text = example.read_text(encoding="utf-8")
         with temp_dir() as tmp:
             cfg = Path(tmp) / "c.ini"
-            cfg.write_text(text, encoding="utf-8")
+            cfg.write_text(text.replace("source = kinect_yolo", "source = none"), encoding="utf-8")
             parsed = load_config(str(cfg))
             self.assertEqual(parsed.camera, CameraSettings(yolo_model="/opt/mira/models/yolo11n-pose.pt",
                                                            yolo_sha256="todo-fill-in-from-jetson-check-1"))
-            cfg.write_text(text.replace("source = none", "source = kinect_yolo"), encoding="utf-8")
+            cfg.write_text(text, encoding="utf-8")
             with self.assertRaises(ConfigError):
                 load_config(str(cfg))
-            filled = text.replace("source = none", "source = kinect_yolo").replace(
+            filled = text.replace(
                 "TODO-fill-in-from-jetson-check-1", "b" * 64).replace("swap_left_right = false", "swap_left_right = true")
             cfg.write_text(filled, encoding="utf-8")
             self.assertTrue(load_config(str(cfg)).camera.swap_left_right)

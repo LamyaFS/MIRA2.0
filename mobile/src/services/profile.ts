@@ -56,7 +56,7 @@ function countCompletedSessions(): Promise<number> {
       .from('rehab_sessions')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'completed')
-      .is('test_mode', null), // tests (replay / experimental) are not sessions completed
+      .is('test_mode', null), // replay tests are not sessions completed
   );
 }
 

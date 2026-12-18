@@ -2,7 +2,7 @@
 // member's status and own results — per exercise and set, the attempts
 // ("Set 1: Verified", "Set 1, retry: Verified", ...) with ACCEPTED bout scores
 // only; unavailable scores read "No score (reason)", never 0. Full Kinect
-// assessments and limited laptop-camera sessions are labelled. The therapist
+// assessments and manual checks are labelled. The therapist
 // can mark an expected member absent and cancel the group before it starts.
 
 import { router, useLocalSearchParams } from 'expo-router';

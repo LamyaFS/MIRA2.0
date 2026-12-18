@@ -12,7 +12,6 @@ from .faces import FaceSettings
 from .identity import IdentitySettings
 from .kinect_yolo import CameraSettings
 from .mira15 import Mira15Settings
-from .lifting import ExperimentalSettings
 from .recorder import RecorderSettings
 from .reps import DEFAULT_RULES, EXERCISES, MODES_TWO_SIDED, RepRule
 from .scoring import DEFAULT_SHA256, ScoringSettings
@@ -30,9 +29,9 @@ class Config:
     listen_port: int = 8766
     # Kiosk origins allowed to read predictions (production kiosk, Vite dev server).
     allowed_origins: tuple[str, ...] = field(default=("http://127.0.0.1:8080", "http://127.0.0.1:5173"))
-    # Camera at start (POST /v1/camera switches): none | synthetic (development only)
-    # | kinect_v2 | webcam. kinect_yolo is the Jetson's older name for kinect_v2.
-    source: str = "none"
+    # Camera at start: kinect_v2, the only live camera (kinect_yolo is the Jetson's older
+    # name for it), or for development none | synthetic.
+    source: str = "kinect_v2"
     # 4 s windows: chosen from the KIMORE window evaluation (docs/activity-monitor.md).
     window_seconds: float = 4.0
     stride_seconds: float = 1.0
@@ -53,9 +52,6 @@ class Config:
     # and the Kinect session recorder ([recorder]; off by default).
     replay_kimore_root: str = ""
     recorder: RecorderSettings = field(default_factory=RecorderSettings)
-    # EXPERIMENTAL webcam mode ([experimental]; ON by default): MotionBERT-Lite 3-D lifting of
-    # the webcam's 2-D keypoints (pose_service/lifting.py). Results are labelled experimental.
-    experimental: ExperimentalSettings = field(default_factory=ExperimentalSettings)
 
     @property
     def camera_source(self) -> str | None:
@@ -126,8 +122,8 @@ class Config:
         return self
 
 
-SOURCES = ("none", "synthetic", "kinect_yolo", "kinect_v2", "webcam")
-CAMERA_SOURCES = ("kinect_yolo", "kinect_v2", "webcam")
+SOURCES = ("none", "synthetic", "kinect_yolo", "kinect_v2")
+CAMERA_SOURCES = ("kinect_yolo", "kinect_v2")
 
 
 def _absolute(path: str) -> bool:
@@ -169,8 +165,6 @@ def validate_identity(i: IdentitySettings) -> None:
 def validate_watchdog(w: WatchdogSettings) -> None:
     if not (0.5 <= w.stall_seconds <= 30 and 0.1 <= w.stale_seconds <= w.stall_seconds):
         raise ConfigError("[watchdog] need 0.5 <= stall_seconds <= 30 and 0.1 <= stale_seconds <= stall_seconds")
-    if not (0 <= w.min_fps <= 60 and 5 <= w.slow_seconds <= 600 and w.slow_cooldown_seconds >= w.slow_seconds):
-        raise ConfigError("[watchdog] min_fps 0-60, slow_seconds 5-600, slow_cooldown_seconds >= slow_seconds")
     if not w.backoff_seconds or not all(0.5 <= b <= 120 for b in w.backoff_seconds):
         raise ConfigError("[watchdog] backoff_seconds: comma-separated values of 0.5-120")
 
@@ -198,12 +192,6 @@ def validate_camera(c: CameraSettings) -> None:
         raise ConfigError("[camera] image must be registered or color")
     if c.kinect_backend not in ("auto", "sdk", "freenect2"):
         raise ConfigError("[camera] kinect_backend must be auto, sdk or freenect2")
-    if not (0 <= c.webcam_index <= 9):
-        raise ConfigError("[camera] webcam_index must be 0-9")
-    if not (160 <= c.webcam_width <= 3840 and 120 <= c.webcam_height <= 2160):
-        raise ConfigError("[camera] webcam_width/webcam_height out of range")
-    if c.webcam_fourcc and not re.fullmatch(r"[A-Z0-9]{4}", c.webcam_fourcc):
-        raise ConfigError("[camera] webcam_fourcc must be empty or 4 characters, e.g. MJPG")
 
 
 def validate_faces(f: FaceSettings) -> None:
@@ -245,10 +233,6 @@ def _camera(parser: configparser.ConfigParser, source: str) -> CameraSettings:
         unmirror=c.getboolean("unmirror", fallback=d.unmirror),
         preview_port=int(c.get("preview_port", d.preview_port)),
         kinect_backend=c.get("kinect_backend", d.kinect_backend).strip(),
-        webcam_index=int(c.get("webcam_index", d.webcam_index)),
-        webcam_width=int(c.get("webcam_width", d.webcam_width)),
-        webcam_height=int(c.get("webcam_height", d.webcam_height)),
-        webcam_fourcc=c.get("webcam_fourcc", d.webcam_fourcc).strip().upper(),
     )
 
 
@@ -307,17 +291,13 @@ def _identity(parser: configparser.ConfigParser) -> IdentitySettings:
 
 def _watchdog(parser: configparser.ConfigParser) -> WatchdogSettings:
     d = WatchdogSettings()
-    sec = _section(parser, "watchdog", {"stall_seconds", "stale_seconds", "min_fps", "slow_seconds",
-                                        "slow_cooldown_seconds", "backoff_seconds", "stable_seconds",
+    sec = _section(parser, "watchdog", {"stall_seconds", "stale_seconds", "backoff_seconds", "stable_seconds",
                                         "first_frame_seconds"})
     backoff = sec.get("backoff_seconds")
     return WatchdogSettings(
         stall_seconds=float(sec.get("stall_seconds", d.stall_seconds)),
         first_frame_seconds=float(sec.get("first_frame_seconds", d.first_frame_seconds)),
         stale_seconds=float(sec.get("stale_seconds", d.stale_seconds)),
-        min_fps=float(sec.get("min_fps", d.min_fps)),
-        slow_seconds=float(sec.get("slow_seconds", d.slow_seconds)),
-        slow_cooldown_seconds=float(sec.get("slow_cooldown_seconds", d.slow_cooldown_seconds)),
         backoff_seconds=tuple(float(b) for b in backoff.split(",") if b.strip()) if backoff else d.backoff_seconds,
         stable_seconds=float(sec.get("stable_seconds", d.stable_seconds)),
     )
@@ -419,23 +399,6 @@ def _recorder(parser: configparser.ConfigParser) -> RecorderSettings:
                             segment_seconds=float(sec.get("segment_seconds", d.segment_seconds)))
 
 
-def _experimental(parser: configparser.ConfigParser) -> ExperimentalSettings:
-    sec = _section(parser, "experimental", {"webcam_lifting", "window_frames", "device", "motionbert_dir"})
-    d = ExperimentalSettings()
-    on = parser.getboolean("experimental", "webcam_lifting", fallback=d.webcam_lifting) \
-        if parser.has_section("experimental") else d.webcam_lifting
-    window = int(sec.get("window_frames", d.window_frames))
-    if not (27 <= window <= 243):
-        raise ConfigError("[experimental] window_frames must be 27-243")
-    device = sec.get("device", d.device).strip()
-    if device not in ("auto", "cpu", "cuda") and not device.startswith("cuda:"):
-        raise ConfigError("[experimental] device must be auto, cpu or cuda[:N]")
-    directory = sec.get("motionbert_dir", d.motionbert_dir).strip()
-    if directory and not _absolute(directory):
-        raise ConfigError("[experimental] motionbert_dir must be an absolute path")
-    return ExperimentalSettings(webcam_lifting=on, window_frames=window, device=device, motionbert_dir=directory)
-
-
 def load_config(path: str) -> Config:
     parser = configparser.ConfigParser(interpolation=None)
     if not Path(path).is_file():
@@ -469,7 +432,6 @@ def load_config(path: str) -> Config:
                                        .get("idle_motion_fraction", d.idle_motion_fraction)),
             replay_kimore_root=_section(parser, "replay", {"kimore_root"}).get("kimore_root", "").strip(),
             recorder=_recorder(parser),
-            experimental=_experimental(parser),
         ).validate()
     except ValueError as error:
         raise ConfigError(f"invalid value: {error}") from error

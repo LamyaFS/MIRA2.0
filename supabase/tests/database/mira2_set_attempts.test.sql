@@ -85,7 +85,7 @@ select ok(has_column_privilege('authenticated', 'public.bout_scores', 'status', 
 -- start_set_attempt (5-11)
 -- ---------------------------------------------------------------------------
 set local role service_role;
-select is(pg_temp.start(1, 1, 1, 'webcam', 'full') ->> 'code', 'invalid_request', '5. webcam is never a full assessment');
+select is(pg_temp.start(1, 1, 1, 'webcam', 'full') ->> 'code', 'invalid_request', '5. the Kinect is the only live camera');
 select is(pg_temp.start(2, 1, 1, 'kinect_v2', 'full') ->> 'code', 'session_not_available', '6. another robot''s session');
 select is(pg_temp.start(1, 1, 3, 'kinect_v2', 'full') ->> 'code', 'invalid_request', '7. set number within the prescription');
 insert into a select 'S1A1', (pg_temp.start(1, 1, 1, 'kinect_v2', 'full') ->> 'attempt_id')::uuid;
@@ -178,19 +178,19 @@ select ok((select a.outcome = 'verified' and b.status = 'accepted'
 set local role service_role;
 
 -- ---------------------------------------------------------------------------
--- Webcam (limited) and session cancel (43-52)
+-- Manual attempts and session cancel (43-52)
 -- ---------------------------------------------------------------------------
-insert into a select 'S2A1', (pg_temp.start(2, 2, 1, 'webcam', 'limited') ->> 'attempt_id')::uuid;
-select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'verified', 8) ->> 'code', 'invalid_outcome', '43. a limited assessment cannot be verified');
-select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'unverified_manual', 8, null, 'no_depth') ->> 'outcome', 'unverified_manual',
-  '44. webcam attempt finalized unverified (no_depth)');
+insert into a select 'S2A1', (pg_temp.start(2, 2, 1, 'kinect_v2', 'manual') ->> 'attempt_id')::uuid;
+select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'verified', 8) ->> 'code', 'invalid_outcome', '43. a manual attempt cannot be verified');
+select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'unverified_manual', 8, null, 'no_camera') ->> 'outcome', 'unverified_manual',
+  '44. manual attempt finalized unverified (no_camera)');
 select is(pg_temp.fin(2, pg_temp.a('S2A1'), 'bad reason', 8) ->> 'already', 'true', '45. already finalized wins over a bad retry');
 -- No camera at all (camera_source null): manual attempts only.
 select is(pg_temp.start(2, 2, 2, null, 'full') ->> 'code', 'invalid_request', '55. no camera cannot be a full assessment');
 insert into a select 'S2M', (pg_temp.start(2, 2, 2, null, 'manual') ->> 'attempt_id')::uuid;
 select ok(pg_temp.a('S2M') is not null, '56. manual attempt without a camera starts');
 select is(pg_temp.fin(2, pg_temp.a('S2M'), 'abandoned', null) ->> 'outcome', 'abandoned', '57. and can be abandoned');
-insert into a select 'S2A2', (pg_temp.start(2, 2, 2, 'webcam', 'limited') ->> 'attempt_id')::uuid;
+insert into a select 'S2A2', (pg_temp.start(2, 2, 2, 'kinect_v2', 'manual') ->> 'attempt_id')::uuid;
 select is(pg_temp.ubout(2, 2, 2, 1, pg_temp.a('S2A2')) ->> 'status', 'provisional', '46. provisional bout before the cancel');
 select is(public.kiosk_update_session(pg_temp.u('b5', 2), 'end_session', pg_temp.sid(2)) ->> 'status', 'cancelled', '47. robot ends the session');
 reset role;
@@ -198,7 +198,7 @@ select is((select outcome from public.set_attempts where id = pg_temp.a('S2A2'))
 select is((select status from public.bout_scores where set_attempt_id = pg_temp.a('S2A2')), 'rejected', '49. and rejects its bouts');
 set local role service_role;
 select is(pg_temp.fin(2, pg_temp.a('S2A2'), 'verified', 5) ->> 'outcome', 'abandoned', '50. finalize after cancel returns abandoned');
-select is(pg_temp.start(2, 2, 2, 'webcam', 'limited') ->> 'code', 'session_not_active', '51. no attempts in an ended session');
+select is(pg_temp.start(2, 2, 2, 'kinect_v2', 'manual') ->> 'code', 'session_not_active', '51. no attempts in an ended session');
 reset role;
 select is((select count(*)::int from public.set_attempts where session_exercise_id = pg_temp.se(1)), 3,
   '52. unique (session exercise, set, attempt): three attempts for S1');

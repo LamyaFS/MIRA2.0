@@ -12,7 +12,6 @@ import {
   attemptResults,
   attemptsAverageLine,
   PATIENT_ASSESSMENT_LABELS,
-  PATIENT_LIMITED_NOTE,
   patientAttemptScore,
   type BoutScore,
   type SetAttempt,
@@ -29,7 +28,6 @@ export function MyAttempts({ attempts, scores }: { attempts: SetAttempt[]; score
         <Text style={[typography.label, styles.flex]}>Your sets</Text>
         {mode ? <Badge label={PATIENT_ASSESSMENT_LABELS[mode]} tone={mode === 'full' ? 'primary' : 'warning'} /> : null}
       </View>
-      {mode === 'limited' ? <Text style={typography.small}>{PATIENT_LIMITED_NOTE}</Text> : null}
       {results.map((result) => (
         <View key={result.attempt.id} style={styles.attempt}>
           <Text style={[typography.caption, styles.line]}>{result.line}</Text>

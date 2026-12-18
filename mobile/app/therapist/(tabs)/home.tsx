@@ -55,7 +55,7 @@ export default function TherapistHomeScreen() {
 
       <ResourceState {...dashboard} onRetry={dashboard.reload}>
         {(all) => {
-          // Replay / experimental tests never count as patients' sessions (Sessions tab lists them apart).
+          // Replay tests never count as patients' sessions (Sessions tab lists them apart).
           const data = { ...all, sessions: splitTestSessions(all.sessions).genuine };
           const completed = data.sessions.filter((session) => session.status === 'completed').length;
           const inProgress = data.sessions.filter((session) => session.status === 'active').length;

@@ -37,68 +37,42 @@ replay, recorder}` (`replay`: the active source replays recorded data, testing;
 `recorder`: the Kinect session recorder is enabled).
 `scoring` / `exerciseCheck` / `faceId` mean "model loaded and hash-checked", not
 "applied to this camera": what the active camera supports is
-`/v1/cameras` → `capabilities` (webcam: `scoring:false`).
+`/v1/cameras` → `capabilities`.
 
-### Cameras
+### Camera
+
+The Kinect v2 is the only live camera. The kiosk starts no live exercise unless it is
+running with fresh frames (`kinectGate` in `kiosk/src/camera/cameras.ts`).
 
 `GET /v1/cameras`
 ```json
-{"v":1,"active":"kinect_v2"|"webcam"|null,"state":"stopped"|"starting"|"running"|"failed",
- "error":null|"kinect_not_found"|"kinect_no_frames"|"webcam_not_found"|"webcam_read_failed"|"tracker_unavailable"|"...",
- "sources":[{"id":"kinect_v2","available":true,"depth":true,"label":"Kinect v2 — RGB and depth"},
-            {"id":"webcam","available":true,"depth":false,"label":"Laptop camera — RGB only","index":0}],
+{"v":1,"active":"kinect_v2"|null,"state":"stopped"|"starting"|"running"|"failed",
+ "error":null|"kinect_not_found"|"kinect_no_frames"|"tracker_unavailable"|"...",
+ "sources":[{"id":"kinect_v2","available":true,"depth":true,"label":"Kinect v2 — RGB and depth"}],
  "capabilities":{"depth":true,"exerciseRecognition":true,"scoring":true,
                  "repCounting":["E1","E2","E3","E4","E5"]},
- "cameraLive":true,"frameAgeMs":33,"cameraState":"running"|"stalled"|"recovering"|null,
- "lowFrameRate":false}
+ "cameraLive":true,"frameAgeMs":33,"cameraState":"running"|"stalled"|"recovering"|null}
 ```
 `cameraLive`: a camera is running and its newest frame is at most 0.5 s old
 (`[watchdog] stale_seconds`). `cameraState`: `stalled` = no frame for more than
 2 s (`stall_seconds`); `recovering` = the camera is being (re)opened; `null` = no
-camera. `lowFrameRate` (webcam): fewer than 12 frames/s (`min_fps`) over the last
-20 s (`slow_seconds`). The watchdog reopens a stalled camera by itself (backoff
-2, 5, 10 s), and a webcam only when its rate DROPPED below `min_fps` after running
-above it (at most once per 5 min); a camera that is steadily slow is reported, not
-reopened in a loop. During a reopen `state` is `starting`. Every reopen clears tracks,
+camera. The watchdog reopens a stalled Kinect by itself (backoff 2, 5, 10 s).
+During a reopen `state` is `starting`. Every reopen clears tracks,
 identities, buffers and counters like a switch (`repsEpoch` changes; running sets are
 marked interrupted).
 
-`POST /v1/camera {"source":"kinect_v2"|"webcam"}` → same body as GET.
+`POST /v1/camera {"source":"kinect_v2"}` → same body as GET (the only accepted source;
+used to end a replay).
 Refused with `409 {"code":"set_active"}` while any slot has an active set.
 Switching clears all tracks, identities, buffers and visibility.
-
-### Experimental webcam mode (MotionBERT; docs/mira2/webcam3d-evaluation.md)
-
-With the webcam active and MotionBERT-Lite loaded (`[experimental] webcam_lifting = true`,
-the default), the webcam capabilities are
-`{"depth":false,"exerciseRecognition":true,"scoring":<scorer loaded>,"repCounting":["E1".."E5"],
-"experimental":true,"label":"Experimental webcam estimate (MotionBERT)"}`. `depth` stays
-false: the lifted skeleton is an estimate, never a depth measurement. Without MotionBERT (or
-switched off) the webcam capabilities are unchanged (limited mode). Kinect and replay
-capabilities never carry `experimental`.
-
-Every bout/check reply (`GET /v1/bout|check/...`) and every `POST /v1/verify` reply for an
-experimental set adds `"experimental":true,"label":"Experimental webcam estimate (MotionBERT)"`.
-The kiosk saves such sets with `assessment_mode = 'experimental_webcam'`,
-`camera_source = 'webcam'`, `test_label = 'webcam/motionbert-lite'` (a TEST session: hidden
-from the patient and from averages, migration 20261216100000). `/v1/health` adds
-`"experimental":true|false` (mode active now).
-
-`GET /v1/experimental` → `{"v":1,"label":...,"loaded":bool,"enabled":bool,"active":bool,
-"liftMs":number|null,"available":bool,"recognitionAccuracy":{...},"exercises":{"E1":{
-"recognitionRecall","recognitionPrecision","recognitionRecallGenuine3d","scoreMae",
-"scoreMaeGenuine3d","scoreBiasVsGenuine3d"},...}}` (aggregates of the offline evaluation only).
-`POST /v1/experimental {"enabled":bool}` (staff, kiosk admin PIN): off/on for the current
-session; a new session (`POST /v1/participants` with a new `sessionKey`) turns it on again.
-`409 experimental_unavailable` (not loaded), `409 set_active`.
 
 ### Replay (TESTING only; docs/mira2/replay.md)
 
 Listed in `sources` only when configured, with `"testing":true`:
 `{"id":"replay","label":"Replay — recorded Kinect data (testing)","depth":true,...}`
 (`[replay] kimore_root`) and `{"id":"recording",...}` (recorder files). They are
-never chosen with `POST /v1/camera` (400) and the kiosk never shows them on the
-camera card. Capabilities as the Kinect: `depth, exerciseRecognition, scoring
+never chosen with `POST /v1/camera` (400) and the kiosk never offers them as a
+camera. Capabilities as the Kinect: `depth, exerciseRecognition, scoring
 (when MIRA15 is loaded), repCounting E1–E5`.
 
 `GET /v1/replay` → `{"v":1,"configured":bool,"recordings":[{"id":"TESTING/E_ID1/Es3",
@@ -118,11 +92,6 @@ replay (`409 replay_not_active` otherwise). Selecting a KIMORE replay sets the
 mirror check to `passed` (the Kinect SDK skeletons have a known orientation); a
 recorded session restores the mirror check it had when recorded.
 
-Webcam mode capabilities: `depth:false, exerciseRecognition:false,
-scoring:false, repCounting:["E1","E2","E5"]` (2D signals only; E3/E4 need
-depth). The models were trained on metric 3D Kinect-frame joints, so they are
-never fed webcam data.
-
 ### Participants and identity
 
 `POST /v1/participants`
@@ -138,7 +107,7 @@ logged. `{"participants":[]}` clears everything (end of session).
 ```json
 {"v":1,"sessionKey":"...","cameraSource":"kinect_v2",
  "persons":3,
- "cameraLive":true,"frameAgeMs":33,"cameraState":"running","lowFrameRate":false,
+ "cameraLive":true,"frameAgeMs":33,"cameraState":"running",
  "slots":[{"slot":"A",
            "identity":"unidentified"|"identified"|"uncertain",
            "method":null|"face"|"supervised",
@@ -166,10 +135,9 @@ never feeds any slot. An `uncertain` slot with face templates is re-identified
 automatically by its own face (same threshold and margin as first identification,
 `method:"face"`); without templates it waits for staff. Reps, visibility and set
 frames never come from an `uncertain` or `unidentified` slot.
-A rep count is `null` when the active camera cannot count that exercise
-(webcam: E3/E4); the dashboard skips `null` entries.
+A rep count is `null` when it is not available; the dashboard skips `null` entries.
 `visibility` is smoothed over ~0.5 s. A joint is visible when its keypoint
-confidence ≥ the configured threshold **and** (Kinect) it has a valid depth.
+confidence ≥ the configured threshold **and** it has a valid depth.
 Only booleans and counts leave the service: no coordinates, depth, images or
 embeddings.
 
@@ -267,18 +235,19 @@ New tables (RLS on; clients get only what is listed):
   target/actual reps, `outcome` (`in_progress`|`verified`|`wrong_exercise`|
   `uncertain`|`insufficient_tracking`|`unverified_manual`|`abandoned`),
   `predicted_exercise`, `confidence`, `expected_probability`, `margin`,
-  `camera_source` (`kinect_v2`|`webcam`|`replay`|`recording`), `assessment_mode`
-  (`full`|`limited`|`manual`|`replay`|`experimental_webcam`), `test_label` (tests
+  `camera_source` (`kinect_v2`|`replay`|`recording`), `assessment_mode`
+  (`full`|`manual`|`replay`), `test_label` (tests
   only: the recording replayed), `score_unavailable_reason`, timestamps.
-  `replay` ⇔ camera_source `replay`/`recording`; `experimental_webcam` ⇒ webcam;
-  `verified` needs `full`, `replay` or `experimental_webcam`
-  (migration `20261216100000_mira2_test_modes.sql`).
-* `rehab_sessions.test_mode` (`null`|`replay`|`experimental_webcam`) and
+  `replay` ⇔ camera_source `replay`/`recording`; `verified` needs `full` or `replay`.
+  The table constraints still accept the retired laptop-camera values so that old rows
+  stay readable; `start_set_attempt` refuses them
+  (migration `20261218100000_mira2_kinect_only.sql`).
+* `rehab_sessions.test_mode` (`null`|`replay`) and
   `test_label`: set by `start_set_attempt` on the first test attempt, never
   cleared, not writable by clients. A session is either a test or genuine
   (`test_mode_mismatch`). Patients never see test sets or bouts (RLS); the apps
   leave test sessions out of the patient's history, counts and averages, and
-  therapists see them under "Test / experimental".
+  therapists see them under "Test sessions".
   Unique (`session_exercise_id`,`set_number`,`attempt_number`).
 * `navigation_requests` — patient, device (the patient's linked robot),
   `location_label`, `status` (`requested`|`simulated_arrived`|`cancelled`|
@@ -352,7 +321,7 @@ functions: `invalid_request`, `invalid_qr`, `rate_limited`, `token_collision`,
 
 `VITE_MIRA_JOINT_VISIBILITY_ENABLED`, `VITE_MIRA_SET_VERIFICATION_ENABLED`,
 `VITE_MIRA_GROUP_SESSIONS_ENABLED`, `VITE_MIRA_FACE_ID_ENABLED`,
-`VITE_MIRA_CAMERA_SELECTION_ENABLED`, `VITE_MIRA_NAVIGATION_ENABLED` (Navigation
+`VITE_MIRA_NAVIGATION_ENABLED` (Navigation
 mode; simulation only). All `true` in `.env.mira2-demo.example`; unset = MIRA
 behaviour. `VITE_MIRA_VERIFY_MAX_RETRIES` (optional, 0–3, default 1) caps repeat
 attempts of one set after a failed verification.

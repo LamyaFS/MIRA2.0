@@ -4,7 +4,7 @@ This guide runs the whole of MIRA 2.0 on one Windows 11 laptop against a **local
 Supabase stack:
 
 * the robot dashboard (kiosk) in a browser;
-* the pose service, with the laptop camera or a Kinect v2;
+* the pose service, with a Kinect v2 (the only supported live camera);
 * the patient and therapist app on a phone (Expo Go).
 
 Nothing here touches the hosted Supabase project, the original MIRA repository or a
@@ -13,7 +13,7 @@ Jetson.
 Navigation mode is a **simulation**: the robot does not move.
 
 > Status of each part, test results and known limitations: `DEVELOPMENT_STATUS.md`.
-> Hardware checks still to do: `docs/mira2/submission-checklist.md` (essential, ~35 min)
+> Hardware checks still to do: `docs/mira2/submission-checklist.md` (essential, ~60 min)
 > or the full `docs/mira2/physical-testing-checklist.md`.
 > Installing from the submission package (zips) on another computer: `docs/mira2/submission-package.md`.
 
@@ -27,7 +27,7 @@ Navigation mode is a **simulation**: the robot does not move.
 | Supabase CLI | 2.118 | run through `npx supabase` |
 | Python | 3.12.4 | for the pose service |
 | NVIDIA driver + GPU | RTX 4070 8 GB | CUDA 12.8 wheels. A CPU also works, but more slowly |
-| Kinect for Windows SDK 2.0 | 2.0 | only for the Kinect v2 (`Kinect20.dll`) |
+| Kinect v2 + Kinect for Windows SDK 2.0 | 2.0 | required for live rehabilitation (`Kinect20.dll`): sensor, power adapter, USB 3.0 port. Without it only replay and the simulation run |
 | Expo Go | for SDK 58 | on an Android or iOS phone on the same Wi-Fi |
 
 ### Model files
@@ -46,25 +46,6 @@ with a different hash is refused.
 
 For the MIRA15 folder layout, see `docs/mira2/pose-service.md`, section "MIRA15
 installation".
-
-**MotionBERT-Lite (EXPERIMENTAL webcam mode, optional).** Without it the laptop camera
-runs in limited mode (one log line; nothing else changes). Layout under
-`models\motionbert\`:
-
-```powershell
-cd C:\Projects\MIRA2\models\motionbert
-git clone https://github.com/Walter0807/MotionBERT.git
-git -C MotionBERT checkout 705d3a95354db8bdb696b3492e47a3b5537174ff   # pinned code commit (Apache-2.0)
-# Checkpoint from the author's Hugging Face mirror (walterzhu/MotionBERT):
-#   checkpoint\pose3d\FT_MB_lite_MB_ft_h36m_global_lite\best_epoch.bin
-Get-FileHash checkpoint\pose3d\FT_MB_lite_MB_ft_h36m_global_lite\best_epoch.bin
-# must be 9811155371DB4CA5D20F31A36A232D41012E12E1333882888A564D741861148F
-```
-
-The pose service checks this SHA-256 before loading and refuses any other file. Settings:
-`[experimental]` in `config.ini` (see `docs/mira2/pose-service.md`); it is ON by default.
-Its results are always labelled "Experimental webcam estimate (MotionBERT)" and saved as
-test sessions (never a patient's assessment).
 
 ## 2. One-time setup
 
@@ -135,12 +116,9 @@ py -3.12 -m venv .venv
 Copy-Item config.windows.example.ini config.ini     # config.ini is git-ignored
 ```
 
-In `config.ini`, set the camera used at start-up:
-
-* `source = webcam` for the laptop camera (no depth);
-* `source = kinect_v2` for the Kinect.
-
-The dashboard can also switch the camera while the service is running.
+The template already selects the Kinect (`source = kinect_v2`). There is no other live
+camera to choose. Install the Kinect for Windows SDK 2.0, plug the Kinect into its power
+adapter and a USB 3.0 port, and check it with the SDK's Kinect Configuration Verifier.
 
 Then check the models and hashes:
 
@@ -277,27 +255,28 @@ curl.exe -s -H "X-MIRA-Agent: 1" http://127.0.0.1:8766/v1/health   # ok, camera,
 curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:55321/auth/v1/health   # 200
 ```
 
-## 4. Demo walk-through (laptop camera)
+## 4. Demo walk-through (Kinect v2)
 
 1. **Robot.** Open http://127.0.0.1:5173 and sign in as `mira2.kiosk@example.com`.
-   The home screen shows Standalone and Navigation, plus the camera card. With the
-   webcam, the camera card shows "Laptop camera — Running" and "Kinect — Not found".
+   The home screen shows Standalone, Navigation and the Kinect card:
+   * "Connected": sessions can start;
+   * "Kinect not connected": the card says what to do and the session buttons stay
+     disabled. The service retries every few seconds, so plugging the Kinect in is
+     enough; no restart is needed.
 2. **Group session.** Choose Standalone, then Group session. The robot shows a shared
    QR code.
 3. **Phones.** Sign in as Patient A in Expo Go. Open Link robot, scan the QR code and
    choose the group. Do the same as Patient B (a second phone, or sign out and in
    again). The robot shows "2 of 2 connected". Press Continue.
-4. **Identify.** Each patient stands in front of the laptop camera, with the whole
+4. **Identify.** Each patient stands 1.5–3.5 m in front of the Kinect, with the whole
    body visible and spread out:
    * enrolled faces are recognised automatically;
-   * otherwise staff use "Staff: confirm this is Patient X" with one person in the
-     middle.
+   * otherwise staff use "Staff: confirm this is Patient X".
    On a laptop with no Jetson network agent, the admin PIN dialog shows
    "Development: continue without PIN". That button exists only in `npm run dev`.
-5. **Exercise.** Exercise recognition and rep counts come from the webcam.
-   * Without depth, E3 and E4 have no automatic rep count; use the on-screen counts.
-   * Sets end with verification. Webcam attempts are recorded as unverified
-     (`no_depth`).
+5. **Exercise.** Repetitions, joint visibility, exercise recognition and MIRA15 scores
+   come from the Kinect. Sets end with verification. If the Kinect is lost during a set,
+   the set is interrupted and a banner appears; a new exercise starts only once it is back.
 6. **Therapist.** Sign in as `mira2.therapist@example.com` in Expo Go to see groups,
    absences, set attempts and accepted scores.
 7. **Face ID (optional).** The patient gives consent in the app (Face ID). Enrollment
@@ -308,21 +287,14 @@ curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:55321/auth/v1/health   #
 **Reload during a group session.** If the dashboard reloads, it resumes the running
 group at identification and continues from the first unfinished exercise.
 
-### Kinect v2 (instead of the webcam)
-
-1. Install the Kinect for Windows SDK 2.0 and plug the Kinect into a USB 3 port.
-   Check that the Kinect is seen with the SDK's Kinect Configuration Verifier.
-2. Set `source = kinect_v2` in `config.ini` (or pick Kinect on the dashboard camera
-   card), then restart the pose service.
-3. Work through `docs/mira2/physical-testing-checklist.md`. The mirror direction,
-   MIRA15 on the registered 512×424 image and all thresholds are **not yet
-   validated** on the Kinect.
+**Not yet validated on the Kinect:** the mirror direction, MIRA15 on the registered
+512×424 image and all thresholds. Work through `docs/mira2/physical-testing-checklist.md`.
 
 ### Replay and recording (testing only)
 
 Genuine recorded Kinect data can be replayed through the real models, with no camera
 (`docs/mira2/replay.md`). Results are saved as assessment mode `replay`: never in a
-patient's history or averages; therapists see them under "Test / experimental".
+patient's history or averages; therapists see them under "Test sessions".
 
 1. In `pose-service/config.ini` add `[replay]` with `kimore_root = <...>\KIMORE\TESTING`
    (a KIMORE split folder; the dataset is not in Git) and restart the pose service.
@@ -330,8 +302,7 @@ patient's history or averages; therapists see them under "Test / experimental".
    laptop without the network agent, "Open without PIN" in `npm run dev` only).
    Choose 1 recording (individual) or up to 3 (group, side by side), then Play /
    Pause / Restart. The red banner "REPLAY — recorded Kinect data, not a live
-   patient" stays until a live camera is chosen again ("Back to Kinect" / "Back to
-   laptop camera").
+   patient" stays until "Back to Kinect" is pressed.
 3. Run the session normally with a **test account**. Replayed people have no face:
    confirm them as staff.
 
@@ -367,8 +338,7 @@ $env:MIRA15_ROOT = "C:\Projects\MIRA2\models\MIRA15\MIRA15"; .venv\Scripts\pytho
 |---|---|
 | Sign-in fails with "email provider disabled" | `[auth.email] enable_signup` must be `true` in `supabase\config.toml`. Public sign-ups stay off through `[auth] enable_signup = false`. Run `npx supabase stop` and then `start` after any change |
 | Dashboard: "Camera not available" | The pose service is not running, or the page origin is not in `allowed_origins`. Open `127.0.0.1:5173`, not `localhost` |
-| Camera card: Kinect "Not found" | SDK not installed, Kinect not on USB 3, or no power. The service retries every 5 s |
-| Laptop camera only ~7 fps | The camera, not the processing, is the limit: about 27 ms of processing per frame, about 37 fps possible. Set `webcam_fourcc = MJPG` in `config.ini` and restart the pose service; the start-up log shows the format and fps negotiated. Dim light can also lower the rate (auto-exposure) |
+| "Kinect not connected" | SDK not installed, Kinect not on USB 3.0, no power adapter, or another program is using it. The service retries every 5 s; sessions start again as soon as it is ready |
 | "The last set is still being saved" | An exercise is completed only after every set attempt is finalized. Tap again after a moment |
 | Scoring "unavailable" | The MIRA15 folder is missing or a hash does not match. Run `pose_service check` |
 | Phone: network error at sign-in | `EXPO_PUBLIC_SUPABASE_URL` must use the laptop's Wi-Fi IPv4, not `127.0.0.1`. Allow Docker and Node through Windows Defender Firewall on private networks. Phone and laptop must be on the same Wi-Fi |

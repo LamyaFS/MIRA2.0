@@ -1,6 +1,39 @@
-# MIRA — Planned Architecture
+# MIRA — Architecture
 
-> Status: **Phase 0 — planning only.** Nothing described here is implemented yet.
+## MIRA 2.0 as built
+
+```
+Kinect v2 (the only live camera: HD colour + depth)
+   |
+pose-service (Python, 127.0.0.1:8766)
+   |- registered 512x424 colour + depth -> YOLO11s-pose + ByteTrack -> 12 joints in 3-D
+   |- HD colour -> YuNet + SFace: face enrollment and recognition
+   |- per patient (slots A/B/C): joint visibility, repetition counting,
+   |  ST-GCN exercise recognition, set verification, MIRA15 scoring (8-model ensemble)
+   v
+dashboard (kiosk/, React) <---> Supabase (Auth, Postgres + RLS, Edge Functions) <---> mobile app (Expo)
+   ^
+voice-service + assistant-service (Vosk, whisper.cpp, llama.cpp; all local)
+```
+
+* **One live camera.** Enrollment, recognition, individual and group sessions, tracking,
+  visibility, counting, recognition and scoring all read the Kinect. While it is missing,
+  the dashboard shows "Kinect not connected" and starts no live exercise; the pose service
+  reconnects by itself. The database accepts new live attempts from `kinect_v2` only.
+* **Testing tools, kept apart.** KIMORE replay (real models on recorded Kinect data,
+  stored as test sessions that patients never see) and the development simulation
+  (synthetic people, its own ports, never in the production build).
+* **Privacy.** Frames stay in memory. Only counts, outcomes and scores leave the pose
+  service, plus the encrypted face template with consent.
+* Details: [mira2/pose-service.md](mira2/pose-service.md),
+  [mira2/dashboard.md](mira2/dashboard.md), [mira2/database.md](mira2/database.md),
+  [mira2/CONTRACT.md](mira2/CONTRACT.md), [mira2/voice-assistant.md](mira2/voice-assistant.md).
+
+The rest of this page is the original plan, kept for its design principles.
+
+# Original plan (Phase 0)
+
+> Written before implementation.
 
 ## High-Level Overview
 

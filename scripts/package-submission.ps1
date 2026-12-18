@@ -46,9 +46,6 @@ Copy-Item -Recurse (Join-Path $Models 'face') $M
 robocopy (Join-Path $Models 'MIRA15') (Join-Path $M 'MIRA15') /E /NFL /NDL /NJH /NJS /NP `
   /XD __pycache__ .git all_seed145 all_seed146 all_seed147 /XF *.pyc yolo11n-pose.pt yolo11s-pose.pt | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy MIRA15 failed ($LASTEXITCODE)" }
-# MotionBERT-Lite (EXPERIMENTAL webcam mode): pinned code (Apache-2.0, LICENSE kept) + checkpoint.
-robocopy (Join-Path $Models 'motionbert') (Join-Path $M 'motionbert') /E /NFL /NDL /NJH /NJS /NP /XD .git __pycache__ /XF *.pyc | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy motionbert failed ($LASTEXITCODE)" }
 $global:LASTEXITCODE = 0
 
 # Every pinned checkpoint must be present and match its config hash.
@@ -63,6 +60,7 @@ Write-Host "models  $($pins.Count) MIRA15 checkpoints verified against the confi
 
 # Licence notices and per-file checksums travel with the checkpoints.
 Copy-Item (Join-Path $Root 'docs\mira2\third-party-models.md') (Join-Path $M 'THIRD_PARTY_NOTICES.md')
+Copy-Item -Recurse (Join-Path $Root 'docs\mira2\licenses') (Join-Path $M 'licenses')
 Push-Location (Join-Path $Stage 'MIRA2')
 $sums = Get-ChildItem -Recurse -File models | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object FullName | ForEach-Object {
   $rel = (Resolve-Path -Relative $_.FullName).TrimStart('.', '\').Replace('\', '/')

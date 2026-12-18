@@ -14,9 +14,6 @@ export function scoreComment(ts: number): string {
 
 export function scoreSpeech(result: BoutResult): string | null {
   if (result.scored) {
-    // EXPERIMENTAL webcam estimate: never spoken as a score (it is not a valid
-    // assessment); the screen shows it labelled "experimental estimate".
-    if (result.experimental) return null;
     const score = Math.round(result.ts);
     if (result.lowConfidence) return `About ${score} out of 50. That's a rough estimate, as I couldn't see all of you.`;
     return `You scored ${score} out of 50. ${scoreComment(result.ts)}`;

@@ -1,4 +1,4 @@
-// Unit tests: replay / experimental test modes in start_set_attempt (docs/mira2/replay.md).
+// Unit tests: the replay test mode in start_set_attempt (docs/mira2/replay.md).
 // Run: node --test supabase/functions/kiosk-session/validate_test_modes.test.ts
 
 import assert from "node:assert/strict";
@@ -28,9 +28,4 @@ test("replayed data is always and only a replay test", () => {
     "a genuine attempt has no test label");
   assert.equal(code(start({ test_label: "../x" })), "invalid_request");
   assert.equal(code(start({ test_label: 3 })), "invalid_request");
-});
-
-test("experimental_webcam is webcam only", () => {
-  assert.equal(code(start({ camera_source: "webcam", assessment_mode: "experimental_webcam", test_label: null })), "ok");
-  assert.equal(code(start({ camera_source: "kinect_v2", assessment_mode: "experimental_webcam" })), "invalid_request");
 });
