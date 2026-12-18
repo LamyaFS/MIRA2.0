@@ -1,7 +1,6 @@
 # MIRA 2.0 voice/assistant setup for a Windows laptop.
 #
-# Downloads the SAME models the original MIRA uses on the Jetson
-# (jetson/start.sh): Qwen2.5-0.5B-Instruct Q4_K_M, whisper.cpp
+# Downloads the speech and language models: Qwen2.5-0.5B-Instruct Q4_K_M, whisper.cpp
 # ggml-small.en-q5_1 and Vosk small-en-us 0.15. It also downloads prebuilt
 # Windows binaries of llama.cpp (same tag as the robot, b4600) and
 # whisper.cpp (v1.7.6, the nearest release with Windows binaries).

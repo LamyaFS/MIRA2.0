@@ -1,9 +1,14 @@
 # MIRA 2.0 — submission package
 
-MIRA 2.0 is a rehabilitation robot dashboard (kiosk) and pose service, a patient and
-therapist mobile app, and a local Supabase backend. It supports individual and group
-(up to 3 patients) sessions with face identification, exercise recognition (ST-GCN)
-and movement scoring (MIRA15). The **Kinect v2 is the only supported live camera**.
+MIRA 2.0 is an AI-powered rehabilitation robot that supports physiotherapy exercises: a
+robot dashboard, a camera and AI service, a therapist and patient mobile app, a voice
+assistant and a local Supabase backend. It supports individual and group sessions (up to 3
+patients) with facial recognition, exercise recognition (ST-GCN) and performance scoring
+(MIRA15). The **Kinect v2 is the only live camera**. Navigation is simulated: the robot does
+not move.
+
+The full description, with the architecture, models and limitations, is in `README.md` inside
+`MIRA2-source.zip`. Release: https://github.com/LamyaFS/MIRA2.0/releases/tag/v2.1.0
 
 ## Contents
 
@@ -22,7 +27,7 @@ downloads and checks by SHA-256.
 
 ## Install on another Windows computer
 
-Requirements: Windows 10/11, Docker Desktop, Node.js 24, Python 3.12, Git. An NVIDIA
+Requirements: Windows 11, Docker Desktop, Node.js 24, Python 3.12, Git. An NVIDIA
 GPU is recommended (a CPU works but is slower). A Kinect v2
 (power adapter, USB 3.0) with the Kinect for Windows SDK 2.0 is required for live
 rehabilitation; without it MIRA says so and only replay and the simulation run.
@@ -56,11 +61,11 @@ Sign in on the dashboard as `mira2.kiosk@example.com` (local demo password in
 
 ## Tests
 
-`INSTALL.md` section 5 lists every suite. Results on the final commit:
+`INSTALL.md` section 5 lists every suite. Results of 18 December 2026 on the submitted code:
 
 | Suite | Result |
 |---|---|
-| Pose service (pytest) | 226 passed, 10 skipped (hardware / dataset tests) |
+| Pose service (pytest) | 224 passed, 9 skipped (optional tests that need the real models or the KIMORE dataset) |
 | Voice service / assistant | 45 / 32 passed |
 | Dashboard (node --test, tsc, oxlint, build) | 302 / 302, clean |
 | Mobile (node --test, tsc) | 79 / 79, clean |
@@ -72,7 +77,7 @@ Sign in on the dashboard as `mira2.kiosk@example.com` (local demo password in
 
 | Level | Meaning | What is at this level |
 |---|---|---|
-| Physically validated | Done with the real camera and people | Only the start/stop scripts and the "Kinect not connected" behaviour on a laptop without a Kinect. **Nothing has been tested with a Kinect and people yet.** Rows of `docs/mira2/submission-checklist.md` move here once performed. |
+| Physically validated | Done with the real camera and people | The start/stop scripts and the "Kinect not connected" behaviour on a computer without a Kinect. **Nothing has been tested with a Kinect and people yet.** Rows of `docs/mira2/submission-checklist.md` move here once performed. |
 | Offline-tested | Automated tests and recorded data | ST-GCN on KIMORE (72/74), MIRA15 wiring on recorded KIMORE skeletons (replay), voice and LLM with recorded audio, all database and app logic |
 | Simulated | Development simulation, synthetic people | Individual and group flows, face identification, by-place staff confirmation, swaps, bystanders, navigation (the robot never moves) |
 | Not validated | | Kinect v2 path, all thresholds, clinical use |
@@ -86,4 +91,6 @@ clinical assessments.
   YuNet (MIT) and SFace (Apache-2.0) from OpenCV Zoo, Qwen2.5-0.5B-Instruct (Apache-2.0), whisper.cpp
   and llama.cpp (MIT), Vosk (Apache-2.0). The npm and pip dependencies keep their own
   licences.
-* KIMORE dataset: used for evaluation only; not redistributed.
+* KIMORE dataset: used to train and evaluate the exercise recognition and scoring models; not
+  redistributed.
+* Research references: `README.md`, "Acknowledgments and references".

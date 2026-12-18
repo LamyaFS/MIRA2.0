@@ -1,18 +1,16 @@
 # MIRA 2.0 — Windows installation and local demo
 
-This guide runs the whole of MIRA 2.0 on one Windows 11 laptop against a **local**
+This guide runs the whole of MIRA 2.0 on one Windows 11 computer against a **local**
 Supabase stack:
 
 * the robot dashboard (kiosk) in a browser;
 * the pose service, with a Kinect v2 (the only supported live camera);
 * the patient and therapist app on a phone (Expo Go).
 
-Nothing here touches the hosted Supabase project, the original MIRA repository or a
-Jetson.
+Everything runs locally; no hosted service or cloud account is needed. Navigation mode is a
+**simulation**: the robot does not move.
 
-Navigation mode is a **simulation**: the robot does not move.
-
-> Status of each part, test results and known limitations: `DEVELOPMENT_STATUS.md`.
+> Test results and known limitations: [README.md](README.md#testing-and-validation).
 > Hardware checks still to do: `docs/mira2/submission-checklist.md` (essential, ~60 min)
 > or the full `docs/mira2/physical-testing-checklist.md`.
 > Installing from the submission package (zips) on another computer: `docs/mira2/submission-package.md`.
@@ -32,8 +30,18 @@ Navigation mode is a **simulation**: the robot does not move.
 
 ### Model files
 
-Models are **not** in Git. Put them under `C:\Projects\MIRA2\models\`, which is
-git-ignored. Their SHA-256 hashes are pinned in the pose service config, and a file
+Models are **not** in Git. Download `MIRA2-models.zip` from the
+[v2.1.0 release](https://github.com/LamyaFS/MIRA2.0/releases/tag/v2.1.0) and extract it into
+`C:\Projects\`, so that the files are in `C:\Projects\MIRA2\models\` (git-ignored):
+
+```powershell
+gh release download v2.1.0 -R LamyaFS/MIRA2.0 -p MIRA2-models.zip   # or download it in the browser
+(Get-FileHash MIRA2-models.zip -Algorithm SHA256).Hash.ToLower()
+# must be 2bbe6c2e44fa0e93c32c7d591ebfbbd754649bfd0d2942bac9132096fde72212
+tar -xf MIRA2-models.zip -C C:\Projects
+```
+
+If you use another folder, replace `C:\Projects\MIRA2` in the copied `config.ini` files. Their SHA-256 hashes are pinned in the pose service config, and a file
 with a different hash is refused.
 
 | File | Purpose |
@@ -42,7 +50,7 @@ with a different hash is refused.
 | `yolo11s-pose.pt` | person and keypoint detection |
 | `face\face_detection_yunet_2023mar.onnx` | face detection (OpenCV Zoo) |
 | `face\face_recognition_sface_2021dec.onnx` | face embedding (OpenCV Zoo) |
-| `MIRA15\MIRA15\...` | the MIRA15 scoring release. Without it, scoring shows as "unavailable" and everything else still runs |
+| `MIRA15\MIRA15\...` | MIRA15 performance scoring (8 models, 40 checkpoints). Without it, scoring shows as "unavailable" and everything else still runs |
 
 For the MIRA15 folder layout, see `docs/mira2/pose-service.md`, section "MIRA15
 installation".
@@ -167,8 +175,8 @@ In `mobile\.env`:
 
 ### 2.5 Voice and assistant (optional)
 
-The same speech and language models as the original MIRA robot, run on the laptop's
-microphone and speakers. Details: `docs/mira2/voice-assistant.md`.
+Local speech recognition and a local language model, using the computer's microphone and
+speakers. Details: `docs/mira2/voice-assistant.md`.
 
 ```powershell
 cd C:\Projects\MIRA2
@@ -179,7 +187,7 @@ copy voice-service\config.example.ini voice-service\config.ini       # fix the t
 copy assistant-service\config.example.ini assistant-service\config.ini
 ```
 
-Laptop defaults in `voice-service\config.ini`: `whisper_all = false` (confident commands
+Defaults in `voice-service\config.ini`: `whisper_all = false` (confident commands
 skip Whisper: ~1.3 s instead of ~4 s on this CPU) and `whisper_ar_url =
 http://127.0.0.1:8771/inference` (opt-in Arabic). `setup-voice.ps1` also downloads the
 multilingual `ggml-small-q5_1.bin`; when it is present `start-mira2` starts a second
@@ -272,7 +280,7 @@ curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:55321/auth/v1/health   #
    body visible and spread out:
    * enrolled faces are recognised automatically;
    * otherwise staff use "Staff: confirm this is Patient X".
-   On a laptop with no Jetson network agent, the admin PIN dialog shows
+   Without the network agent (`jetson/network-agent`), the admin PIN dialog shows
    "Development: continue without PIN". That button exists only in `npm run dev`.
 5. **Exercise.** Repetitions, joint visibility, exercise recognition and MIRA15 scores
    come from the Kinect. Sets end with verification. If the Kinect is lost during a set,
@@ -298,8 +306,8 @@ patient's history or averages; therapists see them under "Test sessions".
 
 1. In `pose-service/config.ini` add `[replay]` with `kimore_root = <...>\KIMORE\TESTING`
    (a KIMORE split folder; the dataset is not in Git) and restart the pose service.
-2. Dashboard: press and hold the admin gear → **Testing: replay** (admin PIN; on a
-   laptop without the network agent, "Open without PIN" in `npm run dev` only).
+2. Dashboard: press and hold the admin gear → **Testing: replay** (admin PIN;
+   without the network agent, "Open without PIN" in `npm run dev` only).
    Choose 1 recording (individual) or up to 3 (group, side by side), then Play /
    Pause / Restart. The red banner "REPLAY — recorded Kinect data, not a live
    patient" stays until "Back to Kinect" is pressed.
@@ -317,19 +325,25 @@ depth samples only; no images, no face data). They then appear in Testing: repla
 # Database (pgTAP) and Edge Functions
 cd C:\Projects\MIRA2
 npx supabase test db
-node --test supabase/functions/**/*.test.ts supabase/functions/_shared/*.test.ts
-node --test supabase/tests/functions/*.integration.test.mjs     # needs functions serve
+node --test (Get-ChildItem -Recurse supabase\functions -Filter *.test.ts).FullName
+node --test (Get-ChildItem supabase\tests\functions -Filter *.integration.test.mjs).FullName   # needs functions serve
 
 # Dashboard
 cd kiosk; npx tsc -b; npx oxlint; node --test (Get-ChildItem -Recurse src -Filter *.test.ts).FullName; cd ..
 
 # Mobile
-cd mobile; npx tsc --noEmit; cd ..
+cd mobile; npx tsc --noEmit; node --test (Get-ChildItem -Recurse src -Filter *.test.ts).FullName; cd ..
 
 # Pose service
 cd pose-service
 .venv\Scripts\python -m pytest -q
-$env:MIRA15_ROOT = "C:\Projects\MIRA2\models\MIRA15\MIRA15"; .venv\Scripts\python -m pytest -q
+$env:MIRA15_ROOT = "C:\Projects\MIRA2\models\MIRA15\MIRA15"; .venv\Scripts\python -m pytest -q   # also the real MIRA15 models
+cd ..
+
+# Voice and assistant (after section 2.5)
+voice-service\.venv\Scripts\python -m pip install pytest
+cd voice-service; .venv\Scripts\python -m pytest -q tests; cd ..
+cd assistant-service; ..\voice-service\.venv\Scripts\python -m pytest -q tests; cd ..
 ```
 
 ## 6. Troubleshooting
@@ -344,4 +358,4 @@ $env:MIRA15_ROOT = "C:\Projects\MIRA2\models\MIRA15\MIRA15"; .venv\Scripts\pytho
 | Phone: network error at sign-in | `EXPO_PUBLIC_SUPABASE_URL` must use the laptop's Wi-Fi IPv4, not `127.0.0.1`. Allow Docker and Node through Windows Defender Firewall on private networks. Phone and laptop must be on the same Wi-Fi |
 | Group QR: "rate limited" | One new code per robot every 20 s. The robot retries by itself |
 | Edge Functions return 503 / connection refused | Terminal 1's `functions serve` stopped. Start it again. It also stops when the stack restarts |
-| Port already in use | Another Supabase stack (for example the original MIRA) is running. MIRA2 uses ports 55321–55324, so both can run, but `supabase stop` only stops the stack of the current folder |
+| Port already in use | Another program or a second copy of MIRA is using it. MIRA 2.0 needs ports 55321–55324 (Supabase), 5173 and 8765–8771 |

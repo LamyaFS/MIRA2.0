@@ -4,7 +4,7 @@ MIRA processes rehabilitation and health-related information. These guidelines d
 
 > These guidelines describe engineering intent for a university prototype. They do not constitute a certification or a claim of regulatory compliance.
 >
-> The current state of each control was checked in the security and privacy audit of 2026-12-04 ([security-audit-2026-12-04.md](security-audit-2026-12-04.md)). Sections 17–19 describe the parts added since these guidelines were first written: the Edge Functions, the robot, and the list of future work.
+> Sections 17–19 describe the Edge Functions, the robot and the remaining gaps.
 
 ---
 
@@ -122,7 +122,7 @@ Audit logging is planned for a later phase. The intended design:
 - Run `npm audit` (or equivalent) regularly and address high/critical issues.
 - Enable automated dependency alerts (e.g. GitHub Dependabot) on the repository.
 - Review new packages for typosquatting and unnecessary permissions.
-- **Current state (2026-12-04):** `npm audit` reports no advisories for the root and kiosk. Mobile has 3 moderate advisories: minimatch via `@expo/fingerprint`. Their only suggested fix is a downgrade to Expo 52, so they are accepted for now. The pose service's Python packages are pinned (`pose-service/requirements.txt`); a `pip-audit` run is future work.
+- **Current state (2026-12-04):** `npm audit` reports no advisories for the root and kiosk. Mobile has 3 moderate advisories: minimatch via `@expo/fingerprint`. Their only suggested fix is a downgrade to Expo 52, so they are accepted for now. The pose service's Python packages are pinned (`pose-service/requirements-windows.txt`); a `pip-audit` run is future work.
 
 ## 13. Secure Session Handling
 
@@ -172,7 +172,7 @@ Use opaque identifiers when logging is necessary, and disable verbose debug logg
 | Pairing codes | expire after 5 minutes |
 | QR tokens | expire after 60 s |
 
-## 18. The Robot (Kiosk and Jetson)
+## 18. The Robot (Dashboard and Local Services)
 
 - **The kiosk bundle** contains only the Supabase URL and publishable key. Development-only code (simulators, the dev PIN, preview panels) is behind `import.meta.env.DEV` and is removed from production builds. There is no `dangerouslySetInnerHTML`, `innerHTML` or `eval`.
 - **Admin actions** (Wi-Fi, unlinking the patient, signing the kiosk out) require the robot's admin PIN.
@@ -181,22 +181,22 @@ Use opaque identifiers when logging is necessary, and disable verbose debug logg
 - **The local services** (network agent `127.0.0.1:8765`, pose service `127.0.0.1:8766`):
   - listen only on loopback;
   - check the Host header (DNS-rebinding guard), the Origin and a custom `X-MIRA-Agent: 1` header;
-  - the pose service answers GET requests only.
+  - request bodies are size-limited and validated field by field.
 - **The network agent runs under a hardened systemd unit:**
   - its own user, with no capabilities and a read-only system;
   - loopback-only networking;
   - polkit allows only 3 NetworkManager actions (`jetson/network-agent/deploy/`).
-- **Model files are pinned by SHA-256** and refused if they differ. The activity model loads with `torch.load(weights_only=True)`. The scoring models (TorchScript) and the YOLO weights can contain code, so the hash pin is the control: model files must be read-only for the service user. YOLO never downloads at runtime.
+- **Model files are pinned by SHA-256** and refused if they differ. The activity model loads with `torch.load(weights_only=True)`. The MIRA15 checkpoints and the YOLO weights can contain code, so the hash pin, checked before loading, is the control. YOLO never downloads at runtime.
 - **What the robot sends:** only numeric results; see [privacy.md](privacy.md).
 
 ## 19. Future Work (known gaps)
 
-Recorded in the 2026-12-04 audit, in rough order of priority:
+In rough order of priority:
 
 - **Therapist MFA:** TOTP, with therapist data and actions requiring `aal2`.
 - **Retention and deletion:** a retention period per table, and an administrator procedure to delete or export one person's data. This includes deleting the test participants' data after the project (see [privacy.md](privacy.md)).
-- **Production account provisioning:** a runbook, or an admin-only function, for creating therapist and robot accounts with one unique kiosk account per robot. Today only the development seed script (`scripts/seed-demo-users.mts`) creates them.
-- **Jetson hardening:**
+- **Production account provisioning:** a runbook, or an admin-only function, for creating therapist and robot accounts with one unique kiosk account per robot. Today only the development seed script (`scripts/seed-mira2-local.mts`, local stack only) creates them.
+- **Robot hardening:**
   - systemd units for the pose service and the kiosk web server, modelled on the network agent's (own user, read-only models, no outbound network);
   - a locked-down kiosk session (no desktop, keyboard shortcuts disabled).
 - **Re-authentication for password changes** from the profile screen (Supabase "secure password change").

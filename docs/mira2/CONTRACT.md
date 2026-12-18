@@ -5,8 +5,6 @@ service, the database and Edge Functions, the dashboard (kiosk) and the mobile
 app. Change it first, then the code. Names here are final unless this file is
 updated.
 
-Baseline: MIRA `feat/presentation-voice` 97b2705 (see `DEVELOPMENT_STATUS.md`).
-
 ## 1. Identities
 
 | Identity | Where it lives | Lifetime |

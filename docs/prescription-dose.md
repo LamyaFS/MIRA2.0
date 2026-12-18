@@ -60,7 +60,7 @@ Code:
 - `kiosk/src/execution/restBetweenSets.ts` (pure, tested);
 - `ExecuteScreen` in `kiosk/src/components/ExerciseScreens.tsx`.
 
-**During the rest** (on `release/presentation`):
+**During the rest:**
 - the wrong-exercise reminder is **paused**: no windows used, no streak, no banner, silent;
 - camera repetitions **aren't counted**;
 - for the bouts of 5 repetitions (exercise check and score, `docs/scoring.md`), the next set **starts when the rest ends**, so the rest is never part of a bout.
@@ -72,26 +72,3 @@ are scored together; leftover repetitions aren't scored."* It's a hint only; any
 All live cues are spoken by one controller, in this order: "…ten. Set complete.
 Tap Complete Set when you're ready." → "Rest for 30 seconds." → "Next set."
 (`kiosk/src/execution/liveCues.ts`).
-
-## Retired: frequency
-
-The free-text `frequency` field ("Daily", "3× / week") is retired, because the
-planned session schedule replaces it.
-- **History:** old values stay in `assignments.frequency`. They are no longer
-  shown, compared or required.
-- **New prescriptions** leave it empty.
-- **API:** the Edge Function no longer accepts it.
-
-## Existing prescriptions
-
-- **Rest:** existing prescriptions get **rest = 0**, so the robot behaves exactly as
-  before until the therapist edits them.
-- **Hosted rollout:** first a **read-only check** for active prescriptions
-  outside the new ranges (more than 5 sets or 30 repetitions). Those must be
-  resolved first, because the migration would refuse them. Doses are never changed silently.
-
-## Rollout notes
-
-The old database functions that take `frequency` are kept for the hosted
-rollout, so the previous Edge Function keeps working until the new one is
-deployed. They apply the new ranges too. A later migration removes them.

@@ -140,7 +140,7 @@ class ActivityModelOnKimore(unittest.TestCase):
             buffer = FrameBuffer(seconds=400)
             for i, joints in enumerate(camera_frames(seq)):
                 buffer.add(PoseFrame(i / FPS, 1, joints))
-            analyzer = BoutAnalyzer(buffer, ScoringSettings(), None, analyzer_activity)
+            analyzer = BoutAnalyzer(buffer, ScoringSettings(), analyzer_activity)
             out = analyzer.check(EXERCISES[record["exercise"] - 1], 0.0, (len(seq) - 1) / FPS)
             results[out["result"]] = results.get(out["result"], 0) + 1
         # 72 matches; the two misclassified recordings (E4 -> E5, E5 -> E2): one at >= 0.9

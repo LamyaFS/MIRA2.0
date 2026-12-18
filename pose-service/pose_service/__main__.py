@@ -26,7 +26,7 @@ from .mirror import MirrorCheck
 from .model import ModelError, load_model
 from .recorder import SessionRecorder, git_sha, patch_radius
 from .replay import ReplayDeck
-from .scoring import activity_probabilities, load_scoring_models
+from .scoring import ScoringSettings, activity_probabilities
 from .server import FeedServer, LatestMessage
 from .service import CameraService, LegacyFeed
 from .slots import SlotHub, make_context_factory
@@ -42,7 +42,7 @@ REPO = Path(__file__).resolve().parents[2]
 def load_mira15(settings) -> tuple[Mira15Scorer | None, str | None]:
     """The MIRA15 scorer, or why scoring is unavailable. Missing or changed files never
     stop the service and are never loaded: the pins are checked before any checkpoint
-    (pickle) is opened, and nothing falls back to the KIMORE models."""
+    (pickle) is opened, and there is no fallback scorer."""
     if not settings.enabled:
         return None, "disabled"
     root = Path(settings.root)
@@ -82,7 +82,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         model = load_model(config.model_path, config.model_sha256)
-        predictors = load_scoring_models(config.scoring) if config.scoring.enabled else None
         # The tracker's pinned YOLO file is checked at start when a camera starts with the service.
         tracker = UltralyticsTracker(config.camera) if config.camera_source == "kinect_v2" else None
     except (ConfigError, ModelError, RuntimeError) as error:
@@ -92,13 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     if mira15 is not None:
         # The mirror check's correction must reach MIRA15's own lift too (docs/mira2/model-audit.md).
         mira15.set_image_mirrored(config.camera.swap_left_right)
-    if predictors:
-        scoring_reason = None
     print(f"model OK (sha256 {model.sha256[:12]}...)")
     if mira15 is not None:
         print(f"MIRA15 scorer OK ({len(config.mira15.run_dirs)} models, sha256 {mira15.digest[:12]}...)")
-    elif predictors:
-        print("KIMORE scoring models OK (E1-E5, pinned SHA-256)")
     else:
         print(f"scoring unavailable ({scoring_reason})")
     if args.command == "check":
@@ -142,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
     activity = activity_probabilities(model)
     analysis_lock = threading.Lock()
-    make_context = make_context_factory(config.reps, config.flip_x, config.scoring, predictors, activity, mira15,
+    make_context = make_context_factory(config.reps, config.flip_x, ScoringSettings(), activity, mira15,
                                         analysis_lock)
     latest = LatestMessage()
     mirror = MirrorCheck(flip_x=config.flip_x, hold_seconds=config.mirror_hold_seconds)
@@ -177,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     face_engine = load_faces(config.faces)
     faces = FaceRunner(face_engine, config.faces, hub, config.camera.keypoint_conf) if face_engine else None
     cameras = CameraService(hub, open_source, lambda source: probe(source, config.camera), faces,
-                            scoring=mira15 is not None or bool(predictors),
+                            scoring=mira15 is not None,
                             watchdog=config.watchdog, testing_sources=deck.sources(),
                             testing_available=deck.available, after_reset=after_reset)
     control = Control(cameras, hub, faces, analysis_lock, deck=deck)

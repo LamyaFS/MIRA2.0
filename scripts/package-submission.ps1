@@ -4,7 +4,7 @@
 #
 # Produces, in -Out:
 #   MIRA2-source.zip   committed source only (git archive of HEAD): no .env, config.ini,
-#                      seed.env, models, recordings, logs, node_modules or virtual envs
+#                      models, recordings, logs, node_modules or virtual envs
 #                      (all git-ignored, so they cannot be included by accident)
 #   MIRA2-models.zip   the model checkpoints the pose service needs (pinned by SHA-256
 #                      in pose-service\config.windows.example.ini)
@@ -14,8 +14,7 @@
 # Not packaged on purpose:
 #   * voice/assistant models and binaries (Qwen2.5, whisper.cpp, llama.cpp, Vosk): third-party,
 #     downloaded and SHA-256 checked by scripts\setup-voice.ps1;
-#   * models\scoring (old KIMORE scorers, switched off) and MIRA15 runs\all_seed* (not in the
-#     deployed 8-model ensemble);
+#   * MIRA15 runs that are not in the deployed 8-model ensemble;
 #   * KIMORE data, recordings, face templates, logs, any credential or secret.
 
 param([string]$Out = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'MIRA2-submission'))

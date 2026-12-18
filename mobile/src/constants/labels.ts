@@ -35,8 +35,8 @@ export const FEEDBACK_SEVERITY_LABELS: Record<FeedbackSeverity, string> = {
 };
 
 // Score terminology.
-// These use the KIMORE-based terms from docs/database-design.md (Primary
-// Outcome / Control Factor / Total). The FINAL patient-facing clinical wording
+// These use the KIMORE-based terms (Primary Outcome /
+// Control Factor / Total). The FINAL patient-facing clinical wording
 // must be approved by the project supervisor before release; update it here.
 // Scores are exercise-quality estimates only: never present them as a
 // diagnosis, recovery chance, disease severity or medical grade.

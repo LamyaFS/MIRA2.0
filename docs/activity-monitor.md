@@ -1,16 +1,14 @@
 # MIRA — Wrong-exercise reminder (activity monitor)
 
-> Status: built behind a kiosk feature flag, **OFF by default**. Not clinically
-> validated. Evaluated offline on KIMORE recordings (see Evaluation); **not yet
-> tested with the live camera** (see Open risks).
->
-> **For the demo this 4 s reminder stays off.** The wrong-exercise warning comes
-> from the **exercise check per bout of 5 repetitions** and the **stall check**
-> (`docs/scoring.md`). When this reminder is on, it goes through the same warning
-> gate: at most one warning per 20 s, never two for the same bout.
+> An optional reminder behind a dashboard flag, **off by default**. In MIRA 2.0 the
+> wrong-exercise warning comes from the **exercise check per bout of 5 repetitions**, the
+> **stall check** ([scoring.md](scoring.md)) and the **set verification**
+> ([mira2/pose-service.md](mira2/pose-service.md)). When this reminder is on, it goes
+> through the same warning gate: at most one warning per 20 s. Evaluated offline on KIMORE
+> recordings; not clinically validated and not tested with the live Kinect.
 
 ```
-Kinect v2 -> YOLO11-pose (17 keypoints) + depth -> 3D (12 joints)        [pose-service: kinect_yolo source]
+Kinect v2 -> YOLO11-pose (17 keypoints) + depth -> 3D (12 joints)        [pose-service: kinect_v2 source]
             -> mirror check (once, at start: raise the RIGHT arm)          [pose-service]
             -> visibility gate (one person, key joints)                    [pose-service]
             -> 4 s rolling window -> ST-GCN activity model -> probabilities [pose-service]
@@ -33,7 +31,7 @@ configured kiosk origin; the `Host` must be the loopback address. Read-only.
 `GET /v1/health`
 
 ```json
-{ "ok": true, "modelSha256": "c74227d2…", "source": "kinect_yolo", "mirrorCheck": "pending", "mirrorReason": null,
+{ "ok": true, "modelSha256": "c74227d2…", "source": "kinect_v2", "mirrorCheck": "pending", "mirrorReason": null,
   "fps": 14.2, "inferMs": 38.5 }
 ```
 
@@ -126,7 +124,7 @@ walking into position.
 | `VITE_MIRA_MONITOR_DEBUG` | `false` | **Testing only** (works in production builds, so never for patients): overlay on the live exercise screen with the model's label, confidence, motion, visibility and why a window does not count. |
 | `VITE_MIRA_REP_COUNTING_ENABLED` | `false` | Camera repetition counting (docs/rep-counting.md); manual taps stay as fallback and corrections. |
 | `VITE_MIRA_REP_SPOKEN_COUNT` | `false` | Speak camera-counted repetitions ("one, two…"); needs the line above. |
-| `VITE_MIRA_BOUTS_ENABLED` | `false` | Bouts of 5 repetitions: exercise check (warning), stall check, and the AI movement-quality score for the therapist (docs/scoring.md). Replaces `VITE_MIRA_SCORING_ENABLED`. |
+| `VITE_MIRA_BOUTS_ENABLED` | `false` | Bouts of 5 repetitions: exercise check (warning), stall check, and the AI movement-quality score for the therapist (docs/scoring.md). |
 | `VITE_MIRA_MONITOR_MIN_CONFIDENCE` | `0.95` | Top probability needed for a window to count. |
 | `VITE_MIRA_MONITOR_MISMATCH_SECONDS` | `5` | Consecutive mismatch time before a reminder. |
 | `VITE_MIRA_MONITOR_MIN_MISMATCH_WINDOWS` | `3` | And at least this many mismatching windows. |
@@ -144,9 +142,7 @@ movement gate and the timing values are not yet calibrated on MIRA patients.
 ## Evaluation (KIMORE Testing, offline)
 
 Data: KIMORE Testing set, 15 held-out subjects, 74 recordings (30.6 min), the
-real model file (SHA-256 above), the notebook's preprocessing. Scripts, raw
-results and slide charts are kept outside the repository, in
-`MIRA-backups/activity-eval-2026-11-15/` (`scripts/`, `results/`, `charts/`).
+real model file (SHA-256 above), the notebook's preprocessing.
 
 | Measure | Result |
 |---|---|
@@ -166,17 +162,13 @@ camera (YOLO + depth instead of Kinect joints).
 
 ## Open risks
 
-1. **Main demo risk: 4 s live windows on YOLO + depth are untested.** The
-   model was tested live on the Jetson dashboard only in Capture mode (one
-   prediction per WHOLE exercise). Windows were evaluated on KIMORE Kinect joints
+1. **4 s live windows on YOLO + depth are untested.** Windows were evaluated on KIMORE Kinect joints
    only; YOLO + depth gives surface points, not Kinect joint centres. The camera
-   adapter (`pose_service/kinect_yolo.py`, same logic and settings as the
-   dashboard) is tested without hardware only.
+   adapter is tested without hardware only.
 2. **E1 is weak on short windows** (17 % at 4 s, mostly called E2). Assigning
    E2 while the patient does E1 can trigger a false reminder; E4 is also
    called E5 in 9 % of windows.
 3. No rest/other class: the movement gate and confidence gate reduce, but do
    not remove, false reminders while standing or resting. Gate uncalibrated.
-4. Mirroring: guarded by the mirror check. The dashboard ran with
-   `flip_x = false` (its own left/right check was never recorded as verified).
+4. Mirroring: guarded by the mirror check. It has not been run with the Windows Kinect.
 5. Probabilities are uncalibrated; 0.95 was chosen on KIMORE, not on MIRA patients.

@@ -149,10 +149,10 @@ class SlotContext:
             self.set.add(frame)
 
 
-def make_context_factory(rules, flip_x: bool, scoring_settings, predictors, activity, mira15,
+def make_context_factory(rules, flip_x: bool, scoring_settings, activity, mira15,
                          lock: threading.Lock) -> Callable[[str], SlotContext]:
     def make(slot: str) -> SlotContext:
-        analyzer = BoutAnalyzer(FrameBuffer(), scoring_settings, predictors, activity, flip_x=flip_x, mira15=mira15,
+        analyzer = BoutAnalyzer(FrameBuffer(), scoring_settings, activity, flip_x=flip_x, mira15=mira15,
                                 lock=lock)
         return SlotContext(slot, RepCounters(rules, flip_x=flip_x), analyzer)
     return make

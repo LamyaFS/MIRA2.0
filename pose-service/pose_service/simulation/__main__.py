@@ -26,6 +26,7 @@ from ..config import load_config
 from ..feed import Predictor
 from ..identity import IdentityManager
 from ..mirror import MirrorCheck
+from ..scoring import ScoringSettings
 from ..server import FeedHandler, FeedServer, LatestMessage
 from ..service import CameraService, LegacyFeed
 from ..slots import HubError, SlotHub, make_context_factory
@@ -118,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     world = SimWorld()
     model = SyntheticModel()
     lock = threading.Lock()
-    make_context = make_context_factory(config.reps, config.flip_x, config.scoring, None, synthetic_activity,
+    make_context = make_context_factory(config.reps, config.flip_x, ScoringSettings(), synthetic_activity,
                                         SyntheticScorer(), lock)
     latest = LatestMessage()
     mirror = MirrorCheck(flip_x=config.flip_x, hold_seconds=config.mirror_hold_seconds)

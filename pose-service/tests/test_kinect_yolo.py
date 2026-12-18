@@ -120,7 +120,7 @@ def single_person_frames(src, n):
         def reset(self):
             pass
 
-    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, None, threading.Lock())
+    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, threading.Lock())
     hub = SlotHub(make, IdentityManager(0.363, 0.05), Capture())
     for _ in range(n):
         hub.update(src.read())
@@ -237,7 +237,7 @@ class EndToEnd(unittest.TestCase):
         mirror = MirrorCheck(flip_x=False)
         latest = LatestMessage()
         feed = LegacyFeed(WindowBuffer(4.0, 1.0, 10, 0.8), Predictor(model, 4.0), latest, mirror)
-        make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, None, threading.Lock())
+        make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, threading.Lock())
         hub = SlotHub(make, IdentityManager(0.363, 0.05), feed)
         cameras = []
 
@@ -278,21 +278,18 @@ class Settings(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ConfigError):
                 Config(model_path="x", source="kinect_yolo", camera=CameraSettings(**{**ok.__dict__, **bad})).validate()
 
-    def test_example_config_parses_and_refuses_the_todo_hash(self):
-        example = Path(__file__).resolve().parent.parent / "config.example.ini"
+    def test_example_config_pins_yolo_and_refuses_an_unpinned_hash(self):
+        example = Path(__file__).resolve().parent.parent / "config.windows.example.ini"
         text = example.read_text(encoding="utf-8")
+        parsed = load_config(str(example))
+        self.assertEqual(parsed.source, "kinect_v2")
+        self.assertRegex(parsed.camera.yolo_sha256, r"^[0-9a-f]{64}$")
         with temp_dir() as tmp:
             cfg = Path(tmp) / "c.ini"
-            cfg.write_text(text.replace("source = kinect_yolo", "source = none"), encoding="utf-8")
-            parsed = load_config(str(cfg))
-            self.assertEqual(parsed.camera, CameraSettings(yolo_model="/opt/mira/models/yolo11n-pose.pt",
-                                                           yolo_sha256="todo-fill-in-from-jetson-check-1"))
-            cfg.write_text(text, encoding="utf-8")
+            cfg.write_text(text.replace(parsed.camera.yolo_sha256, "todo"), encoding="utf-8")
             with self.assertRaises(ConfigError):
                 load_config(str(cfg))
-            filled = text.replace(
-                "TODO-fill-in-from-jetson-check-1", "b" * 64).replace("swap_left_right = false", "swap_left_right = true")
-            cfg.write_text(filled, encoding="utf-8")
+            cfg.write_text(text.replace("swap_left_right = false", "swap_left_right = true"), encoding="utf-8")
             self.assertTrue(load_config(str(cfg)).camera.swap_left_right)
 
     def test_tracker_refuses_unpinned_or_relative_weights_before_importing_ultralytics(self):

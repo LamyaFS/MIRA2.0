@@ -6,7 +6,7 @@
 //   { action, session_id, sequence_number?, sets_completed?, repetitions_completed? }
 //   action: start_exercise | complete_exercise | skip_exercise | complete_session | end_session
 //   MIRA2: { action: "start_set_attempt", session_id, sequence_number, set_number, camera_source, assessment_mode,
-//            test_label? }   (test_label: replay / experimental tests only, docs/mira2/replay.md)
+//            test_label? }   (test_label: replay tests only, docs/mira2/replay.md)
 //          { action: "raise_staff_alert", kind: pain|dizziness|discomfort|other, session_id?, group_session_id? }
 //          { action: "acknowledge_staff_alert", alert_id }   (remote staff alerts; never a transcript)
 //          { action: "finalize_set_attempt", attempt_id, outcome, actual_reps?, predicted_exercise?, confidence?,

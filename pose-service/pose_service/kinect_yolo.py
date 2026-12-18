@@ -37,7 +37,7 @@ LR_PAIRS = ((5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16))
 
 @dataclass(frozen=True)
 class CameraSettings:
-    """Dashboard defaults (config/kinect_yolo.json); see config.example.ini [camera]."""
+    """Dashboard defaults (config/kinect_yolo.json); see config.windows.example.ini [camera]."""
 
     yolo_model: str = ""
     yolo_sha256: str = ""

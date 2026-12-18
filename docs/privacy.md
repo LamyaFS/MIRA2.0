@@ -6,8 +6,6 @@ MIRA is a **university research/capstone prototype**. It is not a commercial pro
 
 **This project does not claim compliance with HIPAA, GDPR, the UAE Personal Data Protection Law (PDPL), or any other legal or regulatory framework.** If MIRA were ever deployed with real patients, the applicable legal, regulatory and institutional requirements would need a formal review before any real data is collected.
 
-The current state described here was checked in the security and privacy audit of 2026-12-04 ([security-audit-2026-12-04.md](security-audit-2026-12-04.md)).
-
 ## Demo Data and Test Participants
 
 - Development and testing use **synthetic demo accounts** (`@example.com`, for example "Ahmed Demo"). They are clearly fictional and not derived from real individuals.
@@ -40,14 +38,21 @@ All stored data lives in Supabase (Auth and Postgres). Every table has Row Level
 
 ## Camera Data Never Leaves the Robot
 
-The robot (Jetson) runs the pose service locally (`pose-service/`):
+The robot's computer runs the pose service locally (`pose-service/`):
 
 - **Camera and depth frames and body keypoints are processed in memory only.** The pose service keeps the last few minutes of keypoints in a memory buffer (`FrameBuffer`, `pose_service/scoring.py`). It writes no images, video or coordinates to disk. Its own code makes no outbound network calls, and YOLO runs from a local, hash-pinned file with Ultralytics' offline settings (`pose_service/kinect_yolo.py`).
 - **The pose service listens only on `127.0.0.1`** and answers only the kiosk running on the same robot (`pose_service/server.py`).
-- **Only numbers are sent to Supabase:** for each bout of 5 repetitions, either the score (MIRA15: a total out of 50, with a low-confidence flag; the older KIMORE models: PO and CF) and the model's SHA-256, or the reason it wasn't scored, with the detected exercise code when another exercise was recognised (`kiosk/src/monitoring/boutSave.ts`, `boutScoreBody`).
+- **Only numbers are sent to Supabase:** for each bout of 5 repetitions, either the MIRA15 score (a total out of 50, with a low-confidence flag) and the model's SHA-256, or the reason it wasn't scored, with the detected exercise code when another exercise was recognised (`kiosk/src/monitoring/boutSave.ts`, `boutScoreBody`).
 - **The phone camera** is used only to scan the robot's QR code while the link screen is open. Nothing is recorded or saved, and the app doesn't request the microphone (`mobile/app/patient/link-robot.tsx`, `mobile/app.json`).
 
 Any future feature that stores images or video would need explicit justification, explicit consent, strict access controls and a defined retention period.
+
+## Face Recognition
+
+- Optional, and only with **recorded consent**. Without it, a patient signs in with the QR code and staff confirm who is standing where.
+- The face is captured at MIRA, never by the phone. **No picture is stored:** only a numeric template, encrypted in the Edge Function (AES-256-GCM) before it is saved (`patient_face_enrollments`, no client access at all).
+- It is decrypted only for the robot's current participants, and never logged.
+- The patient or the therapist can **withdraw** at any time; the template is then deleted. An audit trail records who consented, stored or withdrew, without biometric data.
 
 ## Robot: Microphone, Spoken Scores and Local Files
 
@@ -57,16 +62,18 @@ Any future feature that stores images or video would need explicit justification
 - While serving, the voice log records **how many words** were heard and the confidence, **never what was said**. The latest recognised phrases are kept in memory and readable only on the robot's loopback (the kiosk). The manual microphone test (`python -m mira_voice test`) prints what it heard to the terminal, by design.
 - Whisper (a second, local recogniser for unclear speech) starts only together with the assistant.
 
-**Assistant: off for the presentation** (`ASSISTANT_ENABLED` not set; `VITE_MIRA_ASSISTANT_ENABLED` empty). When on, it runs locally (Whisper and a local language model on the robot). Its own log has only the length and category of each turn; it writes no reports file and never says it has "noted" anything for the physiotherapist. *Unverified:* whether the Whisper and llama servers' own logs (`logs/whisper.log`, `logs/llama.log`) contain transcripts or prompts; check before enabling the assistant with participants.
+**Assistant.** It runs locally (whisper.cpp and a local language model, loopback only). Its own log has only the length and category of each turn. Conversation memory is in RAM, at most 10 minutes. *Unverified:* whether the whisper.cpp and llama.cpp servers' own logs in `logs/` contain transcripts or prompts; check before using the assistant with participants.
+
+**Staff alerts.** When a patient reports pain or dizziness, only a fixed kind (pain / dizziness / discomfort / other), the session and the time are saved, never the words.
 
 **Spoken scores.** After each bout of 5 repetitions MIRA says the AI estimate out loud (for example *"You scored 37 out of 50…"*, or *"About 21 out of 50. That's a rough estimate…"*). **Anyone in the room can hear it.** Test participants should know this before a session. The numbers are not shown on the patient's screen.
 
-**Files on the robot** (not in the database, not in git):
+**Local files** (not in the database, not in Git):
 
 | File | Contents | Note |
 |---|---|---|
-| `mira15_scores.jsonl` (`[mira15] results_file`) | One line per scored bout: time, exercise, score, spread, validity, frame count | No names or ids, but the times can be matched to a session. Delete it after each test day. |
-| `logs/*.log` (kiosk stack) | Service status and errors; word counts for voice | No audio and no images. See the unverified note above for the assistant's servers. |
+| `[mira15] results_file` (off by default) | One line per scored bout: time, exercise, score, spread, validity, frame count | No names or ids, but the times can be matched to a session. Delete it after each test day. |
+| `logs/` (start script) | Service status and errors; word counts for voice | No audio and no images. See the unverified note above for the assistant's servers. |
 
 **In the database**, bout scores (TS, low-confidence flag, model kind and hash) are readable by the patient's actively linked therapists and by the patient for their own sessions (migration `20261206120000`); other patients and robots can't read them. The patient app shows only the score out of 50, "rough estimate" and the not-scored reason.
 

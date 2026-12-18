@@ -1,8 +1,8 @@
 # MIRA 2.0 kiosk dashboard
 
-The kiosk is `kiosk/` (React 19, TypeScript, Vite). It is coded against [CONTRACT.md](CONTRACT.md). It keeps the
-existing MIRA design system: the CSS variables in `src/styles.css`, the fonts, the components and the logo. Every new
-feature is behind a flag. With all flags off, the kiosk behaves exactly as MIRA does.
+The kiosk is `kiosk/` (React 19, TypeScript, Vite). It is coded against [CONTRACT.md](CONTRACT.md). It uses the
+MIRA design system: the CSS variables in `src/styles.css`, the fonts, the components and the logo. Features
+are switched by flags; `kiosk/.env.mira2-demo.example` is the complete MIRA 2.0 configuration.
 
 ## Feature flags (`kiosk/.env`)
 
@@ -14,7 +14,7 @@ A flag is on only when its value is exactly `true`. `kiosk/.env.mira2-demo.examp
 | `VITE_MIRA_SET_VERIFICATION_ENABLED` | End-of-set check (`/v1/verify`), set attempts, finalize |
 | `VITE_MIRA_GROUP_SESSIONS_ENABLED` | Group lobby, identification, group exercise screen |
 | `VITE_MIRA_FACE_ID_ENABLED` | Face enrollment and face identification on the identify screen |
-| `VITE_MIRA_NAVIGATION_ENABLED` | Navigation mode, **simulation only**. This flag is kiosk-only and not yet in the contract. |
+| `VITE_MIRA_NAVIGATION_ENABLED` | Navigation mode, **simulation only**. |
 | `VITE_MIRA_VERIFY_MAX_RETRIES` | Repeat attempts after a rejected or uncertain check (0–3, default 1) |
 | `VITE_MIRA2_MOCK` | DEV only: simulated server, camera and people. Production builds ignore it. |
 
@@ -79,24 +79,7 @@ To preview with the mock, set `VITE_MIRA2_MOCK=true` and all the flags in `.env.
 camera, group, verification and navigation screens. It does not cover the individual robot-link QR flow, which
 needs the real server.
 
-## Checks (2026-12-13)
-
-| Check | Result |
-|---|---|
-| Unit tests: `node --test --experimental-strip-types` over 34 `src/**/*.test.ts` files | 260 tests, 260 pass, 0 fail (baseline before the work: 185/185) |
-| `npm run typecheck` | clean |
-| `npm run lint` (oxlint) | no warnings |
-| `npm run build` | OK. One warning that was already there before this work: a chunk larger than 500 kB. |
-| Mock text in `dist/` | none |
-| Manual smoke test (mock, 1280×720) | home and group lobby render correctly |
-
-Not yet tested live: the pose service, the Edge Functions, a Kinect, and a real robot.
-
-## Completion work (2026-12-15)
-
-Face enrollment, identity recovery, inactivity and camera health. All pure
-rules have node tests; screens were type-checked and linted, not yet used by
-a real person (see "Needs a person / camera" below).
+## Session details
 
 * **Dedicated face enrollment** (`components/FaceEnrollment.tsx`,
   `identity/enrollment.ts`). Individual: right after a patient links with the
@@ -113,7 +96,7 @@ a real person (see "Needs a person / camera" below).
   `inconsistent_samples`, `multiple_people`, `busy`) and store refusal
   (`already_enrolled`, `no_consent`, …) has its own text. The new face is
   active at once (`attached`; an older service gets the group's codes again).
-  No "next session" wording remains. No image is shown or kept.
+  No image is shown or kept.
 * **Face recognition in individual sessions** (`identity/useIndividualIdentity.ts`,
   `components/IndividualIdentityBar.tsx`): only when the patient has a saved
   face, slot A is registered with it, so only the recognised patient is
@@ -145,14 +128,11 @@ a real person (see "Needs a person / camera" below).
   session. Group stays Standalone only.
 * **Layout at 1280×800**: the preparation card scrolls instead of clipping
   "Listen to Instructions"; the "Modes" button no longer runs off the screen.
-* **Rest freeze (seen once in the simulation)**: cause not found. In
-  `SessionRunner` the plan is shown again only after a failed
-  `complete_session`, "Back to Plan" on the preparation screen, or when no
-  open exercise is left while a later phase is active; a full review of the
-  rest timer inside `ExecuteScreen` was not done. Not fixed; watch it in
-  physical testing.
 
-Needs a person / camera to verify: enrollment end to end (both modes),
-automatic recognition in individual and group sessions, reconfirmation
-mid-set, inactivity thresholds, camera reconnect banner (unplug the Kinect),
-the simulated trip from a real "Call MIRA", and the 1280×800 screens by eye.
+## Tests
+
+From `kiosk/`: `npx tsc -b`, `npx oxlint`, `node --test` over `src/**/*.test.ts` and
+`npm run build` (INSTALL.md, section 5). The whole workflow also runs in the
+[development simulation](../../simulation/README.md). Enrollment, recognition, inactivity
+thresholds and reconnection still have to be checked with a Kinect and people
+([physical testing](physical-testing-checklist.md)).

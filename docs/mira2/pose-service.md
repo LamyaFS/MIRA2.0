@@ -5,9 +5,8 @@ It turns the Kinect v2, the only live camera, into per-patient (slot A/B/C) repe
 exercise checks, bout scores and set verification. Single-person MIRA behaviour
 (`GET /v1/prediction`, `/v1/bout/<E>/...`) still works and means slot A.
 
-> **Status (2026-12-13):** all thresholds for identity and verification are
-> **provisional and not validated**. Nothing here has run with a Kinect connected to
-> the Windows laptop yet.
+> All thresholds for identity and verification are **provisional**. The Kinect path has
+> **not been physically validated yet**: no Kinect has been connected to this software.
 
 ## Architecture
 
@@ -19,7 +18,7 @@ camera (cameras.py) ──> YOLO11s-pose + ByteTrack, one inference per frame (t
    │        └─ bouts: scoring.BoutAnalyzer per slot (shared models, one analysis at a time)
    │        └─ sets: verification.py (whole-set ST-GCN + bout checks)
    └─> slot A single-person feed (service.LegacyFeed): 4 s window -> ST-GCN, mirror check
-HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.py
+HTTP: server.py (request checks) + api.py (body validation); wiring: __main__.py
 ```
 
 * One model instance each (YOLO, ST-GCN, MIRA15, YuNet, SFace); no mutable state is
@@ -35,7 +34,7 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
 | `source` | How | Image for YOLO | Capabilities |
 |---|---|---|---|
 | `kinect_v2` (Windows) | Kinect SDK 2.0 (`Kinect20.dll`) via plain ctypes vtable calls (`kinect_sdk.py`, slots from the SDK's `Kinect.h`); colour mapped onto the depth image with `ICoordinateMapper.MapDepthFrameToColorSpace`, then both undistorted with the SDK depth intrinsics (libfreenect2 hands out an undistorted depth image) | registered 512x424 + depth (mm), depth intrinsics | depth, exercise recognition, scoring (if MIRA15 loaded), reps E1-E5 |
-| `kinect_v2` (Jetson) | libfreenect2 (`Freenect2Camera`, unchanged) | as before | same |
+| `kinect_v2` (Linux) | libfreenect2 (`Freenect2Camera`); needs `[camera] image = color` with MIRA15 | colour registered with depth | same; not tested in MIRA 2.0 |
 
 * Face recognition on the Kinect uses the full-HD colour image (faces are ~25 px on
   the 512x424 image at 2 m); person head keypoints are mapped into it through the
@@ -55,7 +54,7 @@ HTTP: server.py (request checks) + api.py (body validation) ; wiring: __main__.p
   a switch. While the newest frame is > 0.5 s old (`cameraLive: false`) no slot shows
   visibility, readiness or idle time: stale observations are never presented as live.
 * The mirror check has not been run with the Kinect SDK image; `flip_x` /
-  `swap_left_right` may differ from the Jetson.
+  `swap_left_right` may have to be changed.
 
 ## Tracking and identity
 
@@ -144,12 +143,11 @@ Scoring is optional at run time. `/v1/health` reports `scoring` (a scorer is loa
 `scoringReason`: `null`, `disabled`, `mira15_missing`, `mira15_pin_mismatch` or
 `mira15_load_failed`; `/v1/cameras` capabilities say `scoring: false` then. Missing or changed files never stop the service and are never loaded
 (pins are checked before any checkpoint is opened); bouts then return `scored: false`,
-`reason: "unavailable"`. There is no fallback to the KIMORE models (`[scoring]`, kept,
-off). Exercise checks, rep counting and verification do not depend on scoring.
+`reason: "unavailable"`. There is no fallback scorer. Exercise checks, rep counting and verification do not depend on scoring.
 
 Each slot's frames carry their own MIRA15 lift (`TrackedPerson.lifted` of that slot's
 track only). On Windows the lift uses the registered 512x424 image and its depth
-intrinsics (on the Jetson: the colour image); **this geometry has not been validated
+intrinsics; **this geometry has not been validated
 with MIRA15.**
 
 ### MIRA15 installation
@@ -162,33 +160,33 @@ rehab15/depth.py                  lift_frame, load_camera_config (keypoints + de
 rehab15/yolo.py                   coco17_select, YoloInputConfig (keypoint confidence threshold)
 rehab15/... inference/, models/   used by the release itself
 configs/mira_kinect_v2.yaml       camera config (fx, fy, cx, cy are replaced per frame)
-runs/all_seed145|146|147/ex1..ex5/best.pt   15 checkpoints (3 models x 5 exercises)
+runs/ms_fold0..4, ms_all_seed145..147 / ex1..ex5/best.pt   40 checkpoints (8 models x 5 exercises)
 ```
 
-INI (`config.windows.example.ini` has the validated values):
+INI (`config.windows.example.ini` has the complete, pinned values):
 
 ```
 [mira15]
 enabled = true
 root = C:\Projects\MIRA2\models\MIRA15\MIRA15
-run_dirs = runs/all_seed145, runs/all_seed146, runs/all_seed147
+run_dirs = runs/ms_fold0, ..., runs/ms_fold4, runs/ms_all_seed145, runs/ms_all_seed146, runs/ms_all_seed147
 camera_config = configs/mira_kinect_v2.yaml
 device = cuda                 ; auto | cpu | cuda | cuda:N
 results_file =                ; empty: no local results file
 checkpoint_sha256sums =
-    <sha256>  runs/all_seed145/ex1/best.pt     ; `sha256sum` output, one indented line per checkpoint
+    <sha256>  runs/ms_fold0/ex1/best.pt     ; `sha256sum` output, one indented line per checkpoint
     ...
 ```
 
 Every checkpoint must be pinned; a missing, extra or changed one makes scoring
-unavailable. `[mira15]` and `[scoring]` cannot both be enabled.
+unavailable.
 
 Python dependencies: the adapter imports `integration.mira_scoring_api`,
 `rehab15.depth`, `rehab15.yolo` (and the release imports torch, numpy, PyYAML,
 einops — all in `requirements-windows.txt`).
 
 Verify: `.venv\Scripts\python -m pose_service check --config config.windows.example.ini`
-→ `MIRA15 scorer OK (3 models, sha256 d0e6c447be8f...)`, exit 0 (exit 1 if MIRA15 is
+→ `MIRA15 scorer OK (8 models, sha256 f66659315b0b...)`, exit 0 (exit 1 if MIRA15 is
 enabled but unavailable). Real-model tests: set `MIRA15_ROOT` (see Tests).
 
 ## Run
@@ -200,26 +198,25 @@ cd C:\Projects\MIRA2\pose-service
 .venv\Scripts\python -m pose_service serve --config config.windows.example.ini
 ```
 
-## Tests and measurements (2026-12-13, RTX 4070 Laptop GPU)
+## Tests
 
 ```
 cd C:\Projects\MIRA2\pose-service
 .venv\Scripts\python -m pytest -q
-set MIRA15_ROOT=C:\Projects\MIRA2\models\MIRA15\MIRA15
-set MIRA_MODEL_PATH=C:\Projects\MIRA2\models\kivo_stgcn_classifier_yolo12.pt
-set MIRA_SCORING_MODEL_DIR=C:\Projects\MIRA2\models\scoring
-.venv\Scripts\python -m pytest -q
 ```
 
-* Without the variables: **151 passed, 4 skipped** (the real-model tests). With them:
-  **155 passed, 0 skipped**. Baseline before this work: 111 passed, 4 skipped.
-* New tests (`tests/test_mira2.py`, no hardware): camera selection/failure, slot
-  isolation, per-slot MIRA15 lift, identity uncertainty, background people, visibility
-  rules, verification decision table, faces/enrolment (fake engine), HTTP security,
-  old routes, scoring unavailable.
-* Live: YOLO11s-pose + ByteTrack on GPU, imgsz 512, ~22-31 ms/frame (first call ~8 s
-  warm-up). YuNet on 1920x1080 (detected at 960 wide) 14.6 ms, SFace 5.3 ms.
-  Kinect: not connected; reported `kinect_not_found`, no crash.
+The tests need no camera, GPU or dataset. These variables switch on the optional
+real-model and real-data tests, which are skipped otherwise:
+
+```
+set MIRA15_ROOT=C:\Projects\MIRA2\models\MIRA15\MIRA15
+set MIRA_MODEL_PATH=C:\Projects\MIRA2\models\kivo_stgcn_classifier_yolo12.pt
+set KIMORE_TEST_ROOT=<KIMORE folder>\TESTING
+```
+
+Speed on an RTX 4070 Laptop GPU (offline measurements): YOLO11s-pose + ByteTrack at image
+size 512 about 22–31 ms per frame (first call about 8 s warm-up); YuNet 15 ms and SFace
+5 ms per face check; MIRA15 about 0.6 s per bout, in the background.
 
 ## Known limitations
 

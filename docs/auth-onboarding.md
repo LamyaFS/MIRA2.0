@@ -1,9 +1,9 @@
-# MIRA — Authentication and Patient Onboarding (Phase 1D)
+# MIRA — Authentication and Patient Onboarding
 
-> Status: implemented in the repository, **not yet applied or deployed**.
-> Mobile app first. Kiosk/robot authentication is out of scope for this phase.
+> How therapists create patient accounts and how patients take them over in the mobile
+> app. The dashboard uses its own kiosk account (see [security.md](security.md)).
 
-See also: [database-design.md](database-design.md), [security.md](security.md), [privacy.md](privacy.md).
+See also: [mira2/database.md](mira2/database.md), [security.md](security.md), [privacy.md](privacy.md).
 
 ---
 
@@ -33,7 +33,7 @@ Disabling public signup does not block the trusted backend: `create-patient` use
 | `public.provision_patient_account(...)` | SQL function | **service_role only** | Transactionally create profile, patient and active therapist link |
 | `public.get_my_onboarding_status()` | SQL RPC | authenticated | Routing state for the caller |
 | `public.complete_my_profile(full_name?, avatar_url?)` | SQL RPC | patient | Final onboarding step; sets `profile_completed_at` |
-| `private.is_patient_fully_onboarded()` | SQL helper (Phase 1C.6) | RLS | Gates all patient clinical reads |
+| `private.is_patient_fully_onboarded()` | SQL helper | RLS | Gates all patient clinical reads |
 
 `complete_my_profile` is a SQL RPC rather than an Edge Function: it needs no Auth admin API, runs atomically, and derives the caller from `auth.uid()`.
 

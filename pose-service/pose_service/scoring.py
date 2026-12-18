@@ -7,23 +7,17 @@ GET /v1/bout/<E>/<from>/<to>; this module then
    person, person not visible enough),
 2. runs the activity model on the whole bout (resampled to 300 frames): another
    exercise at >= 0.9 means "different exercise", and the bout is not scored,
-3. otherwise scores it with that exercise's scoring model.
+3. otherwise scores it with MIRA15 (mira15.py).
 
-MIRA15 (the active scorer): a result the release marks invalid (`valid: false`) is
-"not_visible", never a number. A bout below the KIMORE 80 % joint rule (step 1) that
-MIRA15 still accepts as valid is scored with lowConfidence and without the exercise
-check; the set verification (verification.py) still decides whether it is accepted.
+A MIRA15 result its release marks invalid (`valid: false`) is "not_visible", never a
+number. A bout below the 80 % joint rule (step 1) that MIRA15 still accepts as valid is
+scored with lowConfidence and without the exercise check; the set verification
+(verification.py) still decides whether it is accepted.
 
 GET /v1/check/<E>/<from>/<to> runs only steps 1-2 (the kiosk's stall check:
 12 s of movement without a counted repetition).
 
-Scoring models: one TorchScript ensemble per exercise (EndToEnd5FoldEnsemble,
-5 folds, CPU). Input raw_xyz (N, 300, 12, 3): the 12 joints (COCO 5-16) in the
-KIMORE camera frame, Y up, the person's right at +X. Normalisation, velocities,
-bones, angles and range of motion are computed INSIDE the model; we only
-resample the bout to 300 frames. Output [PO 0-15, CF 0-35, TS = PO + CF].
 KIMORE recordings are bouts of about 5 repetitions, which is why bouts are 5.
-Accuracy (5-fold, subject-independent, KIMORE): MAE 4.3-5.5 / 50, R2 0.43-0.65.
 
 Frames stay in memory (200 s) and are never written to disk. Only numbers
 leave this module.
@@ -34,14 +28,13 @@ from __future__ import annotations
 import logging
 import threading
 from collections import deque
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from pathlib import Path
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
-from .model import TARGET_FRAMES, YOLO_KEEP, ModelError, sha256_file
-from .preprocess import PreprocessError, fill_gaps, frames_to_sequence, resample_sequence, to_model_input
+from .model import YOLO_KEEP
+from .preprocess import PreprocessError, fill_gaps, frames_to_sequence, to_model_input
 from .sources import PoseFrame
 
 log = logging.getLogger("mira.pose.scoring")
@@ -49,26 +42,13 @@ COCO_NAMES = {5: "l_shoulder", 6: "r_shoulder", 7: "l_elbow", 8: "r_elbow", 9: "
               11: "l_hip", 12: "r_hip", 13: "l_knee", 14: "r_knee", 15: "l_ankle", 16: "r_ankle"}
 
 EXERCISES = ("E1", "E2", "E3", "E4", "E5")
-FILES = {f"E{n}": f"jetson_5fold_Es{n}.pt" for n in range(1, 6)}
-# Pinned model files (the service refuses to load anything else).
-DEFAULT_SHA256 = {
-    "E1": "38aafde86fbc5e9e7cfeed1570939d9cec361d7559f4267215171fab905bc631",
-    "E2": "1bb6530d0c7e16ad6ab60f1b396a16cdfe009848c966c4967de8995b19666db8",
-    "E3": "52cf80078bdc99b62571486c47dc67804c11be921cf0ec02b0fa5a438226f651",
-    "E4": "1c4a7dc9c5b4c21726a5d4c602673770aa7a5e1f613ca6cf2979da20308516c0",
-    "E5": "636d388ea6f8d5ca99a42ae0207be2274dcb23139af563a7afb6a7f8ce5b5d7a",
-}
 REASONS = ("too_short", "too_long", "not_visible", "two_people", "different_exercise", "unavailable")
 # Exercise check: same exercise, another exercise (>= threshold), not sure, or no check possible.
 CHECK_RESULTS = ("match", "different_exercise", "uncertain", "unavailable")
-PO_MAX, CF_MAX = 15.0, 35.0
 
 
 @dataclass(frozen=True)
 class ScoringSettings:
-    enabled: bool = False  # the scoring models; the exercise check needs only the activity model
-    model_dir: str = ""
-    sha256: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_SHA256))
     min_seconds: float = 3.0
     max_seconds: float = 180.0
     min_frames: int = 60
@@ -106,55 +86,24 @@ class FrameBuffer:
             return self._frames[-1].t if self._frames else None
 
 
-# ---------------------------------------------------------------- models
-Predict = Callable[[np.ndarray], tuple[float, float]]  # (300, 12, 3) -> (po, cf)
-
-
-def load_scoring_models(settings: ScoringSettings) -> dict[str, Predict]:
-    """Loads the five pinned ensembles; refuses any file whose SHA-256 differs."""
-    import torch  # noqa: PLC0415
-
-    predictors: dict[str, Predict] = {}
-    for code in EXERCISES:
-        path = Path(settings.model_dir) / FILES[code]
-        if not path.is_file():
-            raise ModelError(f"scoring model for {code} not found: {path}")
-        actual = sha256_file(path)
-        if actual != settings.sha256[code].lower():
-            raise ModelError(f"scoring model for {code}: SHA-256 does not match the pinned value")
-        module = torch.jit.load(str(path), map_location="cpu")
-        module.eval()
-
-        def predict(seq: np.ndarray, module=module) -> tuple[float, float]:
-            with torch.no_grad():
-                out = module(torch.tensor(seq[None], dtype=torch.float32))[0].numpy()
-            return float(out[0]), float(out[1])
-
-        predictors[code] = predict
-    log.info("scoring models loaded for %s", ", ".join(EXERCISES))
-    return predictors
-
-
 # ---------------------------------------------------------------- bout analysis
 NO_CHECK = {"result": "unavailable", "detected": None, "confidence": None}
 
 
 class BoutAnalyzer:
     def __init__(self, buffer: FrameBuffer, settings: ScoringSettings,
-                 predictors: Mapping[str, Predict] | None,
                  activity: Callable[[np.ndarray], np.ndarray] | None,
                  flip_x: bool = False, mira15=None, lock: threading.Lock | None = None):
-        self.mira15 = mira15
+        self.mira15 = mira15  # None: scoring off (the exercise check still runs)
         self.buffer = buffer
         self.settings = settings
-        self.predictors = predictors  # None: scoring off (the exercise check still runs)
         self.activity = activity  # filled (T, 12, 3) model-frame sequence -> 5 probabilities
         self.flip_x = flip_x
         self.lock = lock or threading.Lock()  # one analysis at a time (shared by all slots: one model each)
 
     @property
     def scoring(self) -> bool:
-        return bool(self.predictors) or self.mira15 is not None
+        return self.mira15 is not None
 
     def _sequence(self, t_from: float, t_to: float) -> tuple[np.ndarray | None, str | None]:
         seq, reason, _ = self._sequence_and_frames(t_from, t_to)
@@ -223,16 +172,9 @@ class BoutAnalyzer:
         out = {"v": 2, "exercise": code, "check": check}
         if check["result"] == "different_exercise":
             return {**out, "scored": False, "reason": "different_exercise"}
-        if self.mira15 is not None:
-            return {**out, **self._mira15(code, frames)}
-        if not self.predictors or code not in self.predictors:
+        if self.mira15 is None:
             return {**out, "scored": False, "reason": "unavailable"}
-        po, cf = self.predictors[code](resample_sequence(seq, TARGET_FRAMES))
-        po = round(min(max(po, 0.0), PO_MAX), 1)
-        cf = round(min(max(cf, 0.0), CF_MAX), 1)
-        return {**out, "scored": True, "po": po, "cf": cf, "ts": round(po + cf, 1),
-                "modelSha256": self.settings.sha256[code].lower()}
-
+        return {**out, **self._mira15(code, frames)}
 
     def _mira15(self, code: str, frames: list) -> dict:
         try:

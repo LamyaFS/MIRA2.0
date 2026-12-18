@@ -47,7 +47,7 @@ def squat_buffer(n_reps=5):
 class BoutWithMira15(unittest.TestCase):
     def analyzer(self, mira15, activity=SQUAT):
         buffer, a, b = squat_buffer()
-        return BoutAnalyzer(buffer, ScoringSettings(), None, activity, mira15=mira15), a, b
+        return BoutAnalyzer(buffer, ScoringSettings(), activity, mira15=mira15), a, b
 
     def test_scored_with_total_only(self):
         fake = FakeMira15()
@@ -89,7 +89,7 @@ class BoutWithMira15(unittest.TestCase):
         for frame in frames("E5", amplitude, seconds, fps=30.0):
             buffer.add(replace(frame, joints={k: v for k, v in frame.joints.items() if k != 15}))
         fake = FakeMira15()
-        analyzer = BoutAnalyzer(buffer, ScoringSettings(), None, SQUAT, mira15=fake)
+        analyzer = BoutAnalyzer(buffer, ScoringSettings(), SQUAT, mira15=fake)
         with self.assertLogs("mira.pose.scoring", "INFO"):
             out = analyzer.bout("E5", 0.5, seconds - 0.5)
         self.assertTrue(out["scored"])
@@ -97,7 +97,7 @@ class BoutWithMira15(unittest.TestCase):
         self.assertEqual(out["check"]["result"], "unavailable")
         self.assertEqual(len(fake.calls), 1)
         fake = FakeMira15({"ok": False, "score": None, "valid": False})
-        analyzer = BoutAnalyzer(buffer, ScoringSettings(), None, SQUAT, mira15=fake)
+        analyzer = BoutAnalyzer(buffer, ScoringSettings(), SQUAT, mira15=fake)
         with self.assertLogs("mira.pose.scoring", "INFO"):
             self.assertEqual(analyzer.bout("E5", 0.5, seconds - 0.5)["reason"], "not_visible")
 

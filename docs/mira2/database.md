@@ -1,9 +1,12 @@
 # MIRA 2.0 — database and Edge Functions
 
-Implements `CONTRACT.md` sections 3 and 4. Local stack only; nothing here has been
-deployed to the hosted project.
+Implements `CONTRACT.md` sections 3 and 4. MIRA 2.0 runs on the **local** Supabase stack;
+nothing here is deployed to a hosted project.
 
 ## Migrations
+
+The base schema (`20260930*` to `20261206*`) holds accounts, patients and their therapists,
+the exercise catalogue, prescriptions, devices, sessions, bout scores and notes. MIRA 2.0 adds:
 
 | File | Adds |
 |---|---|
@@ -15,13 +18,16 @@ deployed to the hosted project.
 | `20261213150000_mira2_exercise_attempts_final.sql` | an exercise completes only with every set attempt finalized; skip abandons open attempts |
 | `20261216200000_mira2_staff_alerts.sql` | `staff_alerts` (kind only, never a transcript; RLS: linked therapist / group owner read, patients nothing); robot `raise_staff_alert`, `acknowledge_staff_alert_robot` (service_role); therapist `get_my_staff_alerts`, `acknowledge_staff_alert` (authenticated). pgTAP `mira2_staff_alerts.test.sql` (26) |
 | `20261215100000_mira2_face_enrollment_lifecycle.sql` | enrollment **before rehabilitation**: the patient QR-linked to a robot is its participant (slot A) while no lobby/group is live; `store` refuses `already_enrolled`; therapist `face_enrollment_reenroll` (active → consented, template wiped, consent kept); robot `status` for its participants; append-only `patient_face_enrollment_events` audit trail |
+| `20261216100000_mira2_test_modes.sql` | replay and recording results kept apart from genuine assessments (`assessment_mode: "replay"`, `test_label`) |
+| `20261217100000_mira2_staff_alert_group_patients.sql` | staff alerts of a group session |
+| `20261218100000_mira2_kinect_only.sql` | new live attempts are accepted from `kinect_v2` only |
 
 All RPCs are `security definer`, `search_path = ''`, `service_role` only, take the
 verified caller's profile id from the Edge Function, and refuse with
 `{ ok: false, code }`. Lock order: patient → device → robot_lobby → group_session →
 group_session_member → rehab_session → session_exercise → set_attempt → bout_score.
 
-## ER diagram (core + new)
+## ER diagram
 
 ```mermaid
 erDiagram
@@ -39,23 +45,23 @@ erDiagram
   rehab_sessions ||--o{ session_exercises : ""
   assignments |o--o{ session_exercises : "individual"
   session_exercises ||--o{ bout_scores : ""
-  therapists ||--o{ group_sessions : "NEW"
-  devices |o--o{ group_sessions : "NEW (set at first join)"
-  group_sessions ||--|{ group_session_members : "NEW 2-3"
-  patients ||--o{ group_session_members : "NEW"
-  group_session_members |o--o| rehab_sessions : "NEW linked member"
-  group_sessions ||--|{ group_session_exercises : "NEW shared plan"
+  therapists ||--o{ group_sessions : ""
+  devices |o--o{ group_sessions : "(set at first join)"
+  group_sessions ||--|{ group_session_members : "2-3"
+  patients ||--o{ group_session_members : ""
+  group_session_members |o--o| rehab_sessions : "linked member"
+  group_sessions ||--|{ group_session_exercises : "shared plan"
   exercises ||--o{ group_session_exercises : ""
-  group_session_exercises |o--o{ session_exercises : "NEW group"
-  group_sessions |o--o{ rehab_sessions : "NEW group_session_id"
-  devices ||--o{ robot_lobbies : "NEW"
-  group_sessions |o--o{ robot_lobbies : "NEW"
-  rehab_sessions |o--o{ robot_lobbies : "NEW individual"
-  session_exercises ||--o{ set_attempts : "NEW"
-  set_attempts |o--o{ bout_scores : "NEW set_attempt_id"
-  patients ||--o{ patient_face_enrollments : "NEW"
-  patients ||--o{ navigation_requests : "NEW"
-  devices ||--o{ navigation_requests : "NEW"
+  group_session_exercises |o--o{ session_exercises : "group"
+  group_sessions |o--o{ rehab_sessions : "group_session_id"
+  devices ||--o{ robot_lobbies : ""
+  group_sessions |o--o{ robot_lobbies : ""
+  rehab_sessions |o--o{ robot_lobbies : "individual"
+  session_exercises ||--o{ set_attempts : ""
+  set_attempts |o--o{ bout_scores : "set_attempt_id"
+  patients ||--o{ patient_face_enrollments : ""
+  patients ||--o{ navigation_requests : ""
+  devices ||--o{ navigation_requests : ""
 ```
 
 ## Rules worth knowing
@@ -168,15 +174,7 @@ Seeded: E1 + E3 prescriptions for each patient; today's groups "Morning pair" (A
 "Afternoon trio" (A, B, C). No robot-link row (link a patient through the existing QR flow to try
 navigation). `db reset` removes the seed; re-run `node scripts/seed-mira2-local.mts`.
 
-## Test results (local, 2026-12-15)
+## Tests
 
-pgTAP 16 files, 711 tests, PASS (+35 `mira2_face_lifecycle.test.sql`); Node unit tests 57 pass; integration 34 pass
-(+1 re-enroll / robot status / fresh template).
-
-## Test results (local, 2026-12-13)
-
-| Suite | Before MIRA2 | Now |
-|---|---|---|
-| pgTAP `npx supabase test db` | 11 files, 471 tests, PASS | 14 files, 658 tests, PASS (+82 group/lobby, +57 set attempts, +48 face/navigation) |
-| Node unit tests (`*.test.ts`) | 30 pass | 56 pass |
-| Integration (`*.integration.test.mjs`, served functions) | not measured | 33 pass (7 new in `mira2.integration.test.mjs`) |
+`npx supabase test db` (pgTAP: grants, RLS, rules of every function), the Edge Functions' unit
+tests and the integration tests against the served functions: INSTALL.md, section 5.

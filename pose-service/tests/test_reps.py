@@ -185,7 +185,7 @@ class FeedAndConfig(unittest.TestCase):
         self.assertEqual(plain.get(), {"v": 1, "seq": 1}, "without counters the message is unchanged")
 
     def test_thresholds_are_configurable_per_exercise(self):
-        example = (Path(__file__).resolve().parent.parent / "config.example.ini").read_text(encoding="utf-8").replace("source = kinect_yolo", "source = none")
+        example = (Path(__file__).resolve().parent.parent / "config.windows.example.ini").read_text(encoding="utf-8")
         with temp_dir() as tmp:
             cfg = Path(tmp) / "c.ini"
             cfg.write_text(example + "\n[reps.E5]\nenter = 110\nexit = 130\n\n[reps.E2]\nmode = side\n", encoding="utf-8")

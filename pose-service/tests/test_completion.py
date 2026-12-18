@@ -27,7 +27,7 @@ MIDDLE_LEFT, MIDDLE_RIGHT = [156.0, 40.0, 236.0, 400.0], [276.0, 40.0, 356.0, 40
 
 
 def make_hub(grace=1.0, settings=None):
-    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, None, threading.Lock())
+    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, None, threading.Lock())
     return SlotHub(make, IdentityManager(0.363, 0.05, grace, settings=settings), None, None)
 
 

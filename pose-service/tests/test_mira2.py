@@ -53,7 +53,7 @@ def obs(t, *people, depth=True, persons=None, face_image=None):
 
 
 def make_hub(activity=None, legacy=None, grace=1.0):
-    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), None, activity, None, threading.Lock())
+    make = make_context_factory(DEFAULT_RULES, False, ScoringSettings(), activity, None, threading.Lock())
     return SlotHub(make, IdentityManager(0.363, 0.05, grace), legacy, activity)
 
 

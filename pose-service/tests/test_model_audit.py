@@ -103,7 +103,7 @@ class Mira15Rules(unittest.TestCase):
         buffer, a, b = squat_buffer()
         with self.assertLogs("mira.pose.scoring", "INFO") if not (result.get("ok") and result.get("valid")) \
                 else _nothing():
-            return BoutAnalyzer(buffer, ScoringSettings(), None, SQUAT, mira15=FakeMira15(result)).bout("E5", a, b)
+            return BoutAnalyzer(buffer, ScoringSettings(), SQUAT, mira15=FakeMira15(result)).bout("E5", a, b)
 
     def test_missing_or_invalid_results_are_unavailable_never_zero(self):
         for result in ({"ok": False, "score": None, "valid": False},
@@ -125,14 +125,14 @@ class Mira15Rules(unittest.TestCase):
         # Frames without depth never enter a slot's frame buffer (slots.SlotContext.observe),
         # so such a bout finds an empty buffer: unavailable, no score, no model call.
         fake = FakeMira15({"ok": True, "score": 40.0, "valid": True})
-        out = BoutAnalyzer(FrameBuffer(), ScoringSettings(), None, SQUAT, mira15=fake).bout("E5", 0.0, 20.0)
+        out = BoutAnalyzer(FrameBuffer(), ScoringSettings(), SQUAT, mira15=fake).bout("E5", 0.0, 20.0)
         self.assertEqual((out["scored"], out["reason"], fake.calls), (False, "unavailable", 0))
 
     def test_another_exercise_is_not_scored(self):
         buffer, a, b = squat_buffer()
         fake = FakeMira15({"ok": True, "score": 40.0, "valid": True})
         arm_lift = lambda seq: np.array([0.95, 0.01, 0.01, 0.01, 0.02])  # noqa: E731
-        out = BoutAnalyzer(buffer, ScoringSettings(), None, arm_lift, mira15=fake).bout("E5", a, b)
+        out = BoutAnalyzer(buffer, ScoringSettings(), arm_lift, mira15=fake).bout("E5", a, b)
         self.assertEqual((out["scored"], out["reason"], fake.calls), (False, "different_exercise", 0))
 
 
