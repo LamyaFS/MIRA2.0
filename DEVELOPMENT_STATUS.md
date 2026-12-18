@@ -18,7 +18,12 @@ camera, MotionBERT or the experimental webcam mode, that code no longer exists.
 * Unchanged: Kinect preprocessing, models and their SHA-256 pins, scoring, voice and
   assistant, navigation (simulated), replay and simulation as testing tools.
 
-@@RESULTS@@
+Automated results (2026-12-18): pose 226 passed / 10 skipped, `check` OK (ST-GCN, MIRA15
+8 models); voice 45; assistant 32; dashboard 302/302 + tsc + oxlint + build; mobile 79/79 +
+tsc; pgTAP 766/766; Edge Function unit 62/62, integration 35/35. Simulation: individual
+19/19, group2 42/42, group3 61/61, navigation 19/19, errors 63/63. Fewer unit tests than
+v2.0.0 because the webcam tests went with the webcam code. Real dashboard without a Kinect:
+message shown, all three modes blocked, replay opens them only under its test banner.
 
 **Physical validation: none yet with a Kinect.** To do:
 `docs/mira2/submission-checklist.md` (18 rows, ~60 min), then

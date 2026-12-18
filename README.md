@@ -51,7 +51,7 @@ a script, and npm / pip packages by their usual installers.
    and extract it into `C:\Projects\` (the zip contains `MIRA2\models\…`):
    ```powershell
    (Get-FileHash MIRA2-models.zip -Algorithm SHA256).Hash.ToLower()
-   # must be 1026366b4e532e1d8dff51384145df4d23751f6ad18ee68aaea7fba8b57a48e6
+   # must be 2bbe6c2e44fa0e93c32c7d591ebfbbd754649bfd0d2942bac9132096fde72212
    tar -xf MIRA2-models.zip -C C:\Projects
    ```
    Every file's SHA-256 is listed in `docs/mira2/model-checksums.txt` (also inside the

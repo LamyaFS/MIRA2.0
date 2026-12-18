@@ -60,13 +60,13 @@ Sign in on the dashboard as `mira2.kiosk@example.com` (local demo password in
 
 | Suite | Result |
 |---|---|
-| Pose service (pytest) | 240 passed, 11 skipped (hardware / dataset tests) |
+| Pose service (pytest) | 226 passed, 10 skipped (hardware / dataset tests) |
 | Voice service / assistant | 45 / 32 passed |
-| Dashboard (node --test, tsc, oxlint, build) | 312 / 312, clean |
-| Mobile (node --test, tsc) | 80 / 80, clean |
+| Dashboard (node --test, tsc, oxlint, build) | 302 / 302, clean |
+| Mobile (node --test, tsc) | 79 / 79, clean |
 | Database (pgTAP) | 766 / 766 |
-| Edge Functions unit / integration | 63 / 63, 35 / 35 |
-| Development simulation (synthetic people) | individual, group of 2, group of 3, navigation, errors: all checks passed |
+| Edge Functions unit / integration | 62 / 62, 35 / 35 |
+| Development simulation (synthetic people) | individual, group of 2, group of 3, navigation, errors including an unplugged Kinect: all 204 checks passed |
 
 ## Validation status
 
